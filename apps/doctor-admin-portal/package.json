@@ -1,0 +1,33 @@
+{
+  "name": "medbook-healthcare-fullstack",
+  "version": "1.0.0",
+  "description": "MedBook Healthcare Platform - Full Stack",
+  "private": true,
+  "scripts": {
+    "install-all": "npm install && cd frontend && npm install && cd ../backend && npm install",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev:backend": "cd backend && npm run dev",
+    "build": "cd frontend && npm run build",
+    "preview": "cd frontend && npm run preview",
+    "start": "cd backend && npm start",
+    "seed:admin": "cd backend && npm run seed:admin"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.0"
+  },
+  "keywords": [
+    "healthcare",
+    "doctor",
+    "appointment",
+    "react",
+    "node",
+    "mongodb"
+  ],
+  "author": "MedBook Team",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16.0.0",
+    "npm": ">=8.0.0"
+  }
+}

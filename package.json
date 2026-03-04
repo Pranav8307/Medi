@@ -1,0 +1,14 @@
+{
+  "name": "medicalai-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Workspace-level scripts for the MedicalAI multi-app platform",
+  "scripts": {
+    "dev:doctor-backend": "npm --prefix apps/doctor-admin-portal/backend run dev",
+    "dev:doctor-frontend": "npm --prefix apps/doctor-admin-portal/frontend run dev",
+    "dev:patient-backend": "npm --prefix apps/patient-backend run dev",
+    "dev:patient-mobile": "npm --prefix apps/patient-mobile run start",
+    "seed:doctor-admin": "npm --prefix apps/doctor-admin-portal/backend run seed:admin",
+    "build:doctor-frontend": "npm --prefix apps/doctor-admin-portal/frontend run build"
+  }
+}
