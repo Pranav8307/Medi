@@ -5,7 +5,18 @@ const Prescription = require('../models/prescription');
 // Get all prescriptions
 router.get('/', async (req, res) => {
     try {
-        const prescriptions = await Prescription.find().sort({ createdAt: -1 });
+        const { patientEmail, patientExternalId } = req.query || {};
+        const query = {};
+
+        if (patientEmail) {
+            query.patientEmail = String(patientEmail).trim().toLowerCase();
+        }
+
+        if (patientExternalId) {
+            query.patientExternalId = String(patientExternalId).trim();
+        }
+
+        const prescriptions = await Prescription.find(query).sort({ createdAt: -1 });
         res.json(prescriptions);
     } catch (error) {
         res.status(500).json({ error: error.message });

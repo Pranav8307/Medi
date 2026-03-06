@@ -22,7 +22,7 @@ const fileToDataUrl = (file) =>
 const initialForm = {
   fullName: '', email: '', phone: '', password: '',
   specialization: '', qualification: '', experience: '',
-  clinicName: '', consultationType: 'Both', fees: '',
+  licenseNumber: '', clinicName: '', consultationType: 'Both', fees: '',
   appointmentsPerDay: '', availableDays: [], timeSlots: '',
   degreeCert: null, medicalLicense: null, idProof: null, profilePhoto: null,
 }
@@ -74,6 +74,13 @@ export default function DoctorRegister() {
     setLoading(true)
 
     try {
+      const normalizedLicenseNumber = String(form.licenseNumber || '').trim()
+      if (!normalizedLicenseNumber) {
+        setError('Medical license number is required')
+        setLoading(false)
+        return
+      }
+
       const profileAvatar = form.profilePhoto
         ? await fileToDataUrl(form.profilePhoto)
         : undefined
@@ -87,7 +94,7 @@ export default function DoctorRegister() {
         specialization: form.specialization,
         qualifications: form.qualification,
         experience: parseInt(form.experience) || 0,
-        licenseNumber: form.medicalLicense?.name || 'temp-license',
+        licenseNumber: normalizedLicenseNumber,
         consultationFee: parseFloat(form.fees) || 0,
         bio: form.clinicName,
         documents: {
@@ -233,6 +240,17 @@ export default function DoctorRegister() {
                     onChange={(e) => setForm({ ...form, experience: e.target.value })}
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none"
                     placeholder="5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Medical License Number</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.licenseNumber}
+                    onChange={(e) => setForm({ ...form, licenseNumber: e.target.value })}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none"
+                    placeholder="e.g. MCI-DEL-2026-001234"
                   />
                 </div>
                 <div>

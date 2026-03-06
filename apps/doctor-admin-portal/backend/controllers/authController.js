@@ -6,18 +6,28 @@ import { asyncHandler, ApiError } from '../utils/errors.js';
 import { generateDoctorRegistrationInsight } from '../integrations/pythonClient.js';
 import { publishN8nEvent } from '../integrations/n8nClient.js';
 
+const SPECIALIZATION_ALIASES = {
+  'General Physician': 'General Medicine',
+};
+
+function normalizeSpecialization(value) {
+  const raw = String(value || '').trim();
+  return SPECIALIZATION_ALIASES[raw] || raw;
+}
+
 export const adminLogin = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
+  const normalizedEmail = String(email || '').trim().toLowerCase();
 
-  if (!email || !password) {
+  if (!normalizedEmail || !password) {
     throw new ApiError(400, 'Email and password are required');
   }
 
-  if (!validateEmail(email)) {
+  if (!validateEmail(normalizedEmail)) {
     throw new ApiError(400, 'Invalid email format');
   }
 
-  const user = await User.findOne({ email, role: 'admin' });
+  const user = await User.findOne({ email: normalizedEmail, role: 'admin' });
 
   if (!user) {
     throw new ApiError(401, 'Invalid credentials');
@@ -44,12 +54,13 @@ export const adminLogin = asyncHandler(async (req, res) => {
 
 export const doctorLogin = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
+  const normalizedEmail = String(email || '').trim().toLowerCase();
 
-  if (!email || !password) {
+  if (!normalizedEmail || !password) {
     throw new ApiError(400, 'Email and password are required');
   }
 
-  const user = await User.findOne({ email, role: 'doctor' });
+  const user = await User.findOne({ email: normalizedEmail, role: 'doctor' });
 
   if (!user) {
     throw new ApiError(401, 'Invalid credentials');
@@ -62,7 +73,10 @@ export const doctorLogin = asyncHandler(async (req, res) => {
 
   const doctor = await Doctor.findOne({ userId: user._id });
   if (!doctor) {
-    throw new ApiError(403, 'Doctor profile not found');
+    throw new ApiError(
+      403,
+      'Doctor profile not found. Previous registration may have failed. Please register again.'
+    );
   }
 
   if (doctor.verificationStatus !== 'verified') {
@@ -112,11 +126,22 @@ export const doctorRegister = asyncHandler(async (req, res) => {
     availableSlots,
   } = req.body;
 
-  if (!email || !password || !name || !specialization || !licenseNumber || consultationFee === undefined) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedLicenseNumber = String(licenseNumber || '').trim();
+  const normalizedSpecialization = normalizeSpecialization(specialization);
+
+  if (
+    !normalizedEmail ||
+    !password ||
+    !name ||
+    !normalizedSpecialization ||
+    !normalizedLicenseNumber ||
+    consultationFee === undefined
+  ) {
     throw new ApiError(400, 'Required fields are missing');
   }
 
-  if (!validateEmail(email)) {
+  if (!validateEmail(normalizedEmail)) {
     throw new ApiError(400, 'Invalid email format');
   }
 
@@ -135,12 +160,25 @@ export const doctorRegister = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Profile avatar must be a valid image URL');
   }
 
-  const existingUser = await User.findOne({ email });
+  const existingUser = await User.findOne({ email: normalizedEmail });
   if (existingUser) {
-    throw new ApiError(400, 'Email already registered');
+    const existingDoctorProfile =
+      existingUser.role === 'doctor'
+        ? await Doctor.findOne({ userId: existingUser._id }).select('_id')
+        : null;
+
+    if (existingDoctorProfile) {
+      throw new ApiError(400, 'Email already registered');
+    }
+
+    if (existingUser.role !== 'doctor') {
+      throw new ApiError(400, 'Email already registered');
+    }
+
+    await User.findByIdAndDelete(existingUser._id);
   }
 
-  const existingLicense = await Doctor.findOne({ licenseNumber });
+  const existingLicense = await Doctor.findOne({ licenseNumber: normalizedLicenseNumber });
   if (existingLicense) {
     throw new ApiError(400, 'License number already exists');
   }
@@ -149,7 +187,7 @@ export const doctorRegister = asyncHandler(async (req, res) => {
 
   const user = new User({
     name,
-    email,
+    email: normalizedEmail,
     password: hashedPassword,
     role: 'doctor',
     phone: req.body.phone,
@@ -158,32 +196,38 @@ export const doctorRegister = asyncHandler(async (req, res) => {
 
   await user.save();
 
-  const doctor = new Doctor({
-    userId: user._id,
-    specialization,
-    qualifications: Array.isArray(qualifications) ? qualifications : qualifications ? [qualifications] : [],
-    experience: experience || 0,
-    licenseNumber,
-    consultationFee,
-    bio: req.body.bio || '',
-    documents: {
-      degreeCertName: documents?.degreeCertName || null,
-      medicalLicenseName: documents?.medicalLicenseName || null,
-      idProofName: documents?.idProofName || null,
-      profilePhotoName: documents?.profilePhotoName || null,
-    },
-    ...(Array.isArray(workingDays) && workingDays.length && { workingDays }),
-    ...(Array.isArray(availableSlots) && availableSlots.length && { availableSlots }),
-    ...(typeof maxAppointmentsPerDay === 'number' && maxAppointmentsPerDay > 0 && {
-      maxAppointmentsPerDay,
-    }),
-  });
+  let doctor;
+  try {
+    doctor = new Doctor({
+      userId: user._id,
+      specialization: normalizedSpecialization,
+      qualifications: Array.isArray(qualifications) ? qualifications : qualifications ? [qualifications] : [],
+      experience: experience || 0,
+      licenseNumber: normalizedLicenseNumber,
+      consultationFee,
+      bio: req.body.bio || '',
+      documents: {
+        degreeCertName: documents?.degreeCertName || null,
+        medicalLicenseName: documents?.medicalLicenseName || null,
+        idProofName: documents?.idProofName || null,
+        profilePhotoName: documents?.profilePhotoName || null,
+      },
+      ...(Array.isArray(workingDays) && workingDays.length && { workingDays }),
+      ...(Array.isArray(availableSlots) && availableSlots.length && { availableSlots }),
+      ...(typeof maxAppointmentsPerDay === 'number' && maxAppointmentsPerDay > 0 && {
+        maxAppointmentsPerDay,
+      }),
+    });
 
-  await doctor.save();
+    await doctor.save();
+  } catch (error) {
+    await User.findByIdAndDelete(user._id).catch(() => null);
+    throw error;
+  }
 
   const aiInsight = await generateDoctorRegistrationInsight({
     name,
-    specialization,
+    specialization: doctor.specialization,
     qualifications: doctor.qualifications,
     experience: doctor.experience,
     consultationFee: doctor.consultationFee,

@@ -14,11 +14,12 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/medbook';
+const REQUEST_BODY_LIMIT = process.env.REQUEST_BODY_LIMIT || '10mb';
 
 // Middleware
 app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ limit: '10mb', extended: true }));
+app.use(express.json({ limit: REQUEST_BODY_LIMIT }));
+app.use(express.urlencoded({ limit: REQUEST_BODY_LIMIT, extended: true }));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -42,10 +43,24 @@ app.use((req, res) => {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error('❌ Error:', err.stack);
-  res.status(err.status || 500).json({
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({
+      message: `Request payload too large. Max allowed size is ${REQUEST_BODY_LIMIT}.`,
+      status: 413,
+    });
+  }
+
+  const status = err?.status || err?.statusCode || 500;
+
+  if (status >= 500) {
+    console.error('❌ Error:', err.stack || err.message);
+  } else {
+    console.warn(`⚠️ ${status}:`, err.message);
+  }
+
+  res.status(status).json({
     message: err.message || 'Internal server error',
-    status: err.status || 500,
+    status,
   });
 });
 

@@ -4,11 +4,17 @@ import Review from '../models/Review.js';
 import Patient from '../models/Patient.js';
 import HealthRecord from '../models/HealthRecord.js';
 import Alert from '../models/Alert.js';
+import mongoose from 'mongoose';
 import { asyncHandler, ApiError } from '../utils/errors.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
-import { calculateAverageRating } from '../utils/helpers.js';
-import { syncAppointmentStatusToPatientBackend } from '../integrations/patientBackendSyncClient.js';
+import {
+  syncAppointmentStatusToPatientBackend,
+  createPatientPrescription,
+  createPatientDiagnostic,
+  listPatientPrescriptionsByEmail,
+  listPatientDiagnosticsByEmail,
+} from '../integrations/patientBackendSyncClient.js';
 
 async function mirrorStatusToPatientBackend(appointment) {
   const result = await syncAppointmentStatusToPatientBackend(appointment);
@@ -240,15 +246,25 @@ export const getDoctorEarnings = asyncHandler(async (req, res) => {
 export const getDoctorReviews = asyncHandler(async (req, res) => {
   const { doctorId } = req.user;
   const { page = 1, limit = 10 } = req.query;
+  const normalizedPage = Math.max(Number(page) || 1, 1);
+  const normalizedLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
 
   const reviews = await Review.find({ doctorId })
-    .limit(limit * 1)
-    .skip((page - 1) * limit)
+    .limit(normalizedLimit)
+    .skip((normalizedPage - 1) * normalizedLimit)
     .sort({ createdAt: -1 });
 
   const total = await Review.countDocuments({ doctorId });
 
-  const avgRating = calculateAverageRating(reviews);
+  const normalizedDoctorId = mongoose.Types.ObjectId.isValid(String(doctorId))
+    ? new mongoose.Types.ObjectId(String(doctorId))
+    : doctorId;
+
+  const [ratingStats] = await Review.aggregate([
+    { $match: { doctorId: normalizedDoctorId } },
+    { $group: { _id: '$doctorId', averageRating: { $avg: '$rating' } } },
+  ]);
+  const avgRating = Number(ratingStats?.averageRating || 0).toFixed(1);
 
   res.status(200).json({
     success: true,
@@ -256,8 +272,8 @@ export const getDoctorReviews = asyncHandler(async (req, res) => {
     data: reviews,
     pagination: {
       total,
-      pages: Math.ceil(total / limit),
-      currentPage: page,
+      pages: Math.ceil(total / normalizedLimit),
+      currentPage: normalizedPage,
     },
     averageRating: avgRating,
   });
@@ -390,6 +406,204 @@ export const getPatientProfile = asyncHandler(async (req, res) => {
       healthRecords,
       alerts,
     },
+  });
+});
+
+export const updatePatientRiskLevel = asyncHandler(async (req, res) => {
+  const { doctorId } = req.user;
+  const { patientId } = req.params;
+  const { riskLevel } = req.body || {};
+
+  const allowedRiskLevels = ['Low', 'Medium', 'High', 'Critical'];
+  if (!allowedRiskLevels.includes(riskLevel)) {
+    throw new ApiError(400, `Invalid risk level. Allowed: ${allowedRiskLevels.join(', ')}`);
+  }
+
+  const patient = await Patient.findOne({
+    _id: patientId,
+    assignedDoctorId: doctorId,
+  }).populate('userId', 'name email phone');
+
+  if (!patient) {
+    throw new ApiError(403, 'Doctor does not have access to this patient');
+  }
+
+  patient.riskLevel = riskLevel;
+  await patient.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Patient risk level updated',
+    data: patient,
+  });
+});
+
+export const listPatientPrescriptions = asyncHandler(async (req, res) => {
+  const { doctorId } = req.user;
+  const { patientId } = req.params;
+
+  const patient = await Patient.findOne({
+    _id: patientId,
+    assignedDoctorId: doctorId,
+  }).populate('userId', 'name email phone');
+
+  if (!patient) {
+    throw new ApiError(403, 'Doctor does not have access to this patient');
+  }
+
+  const patientEmail = String(patient.userId?.email || '').trim().toLowerCase();
+  if (!patientEmail) {
+    throw new ApiError(400, 'Patient email is missing');
+  }
+
+  const prescriptions = await listPatientPrescriptionsByEmail(patientEmail);
+
+  res.status(200).json({
+    success: true,
+    message: 'Patient prescriptions retrieved',
+    data: Array.isArray(prescriptions) ? prescriptions : [],
+  });
+});
+
+export const createPatientPrescriptionFromDoctor = asyncHandler(async (req, res) => {
+  const { doctorId } = req.user;
+  const { patientId } = req.params;
+  const {
+    condition,
+    medicines = [],
+    notes,
+    status = 'active',
+    validUntil,
+  } = req.body || {};
+
+  if (!Array.isArray(medicines) || medicines.length === 0) {
+    throw new ApiError(400, 'At least one medicine is required');
+  }
+
+  const patient = await Patient.findOne({
+    _id: patientId,
+    assignedDoctorId: doctorId,
+  }).populate('userId', 'name email phone');
+
+  if (!patient) {
+    throw new ApiError(403, 'Doctor does not have access to this patient');
+  }
+
+  const doctor = await Doctor.findById(doctorId).populate('userId', 'name email');
+  if (!doctor) {
+    throw new ApiError(404, 'Doctor not found');
+  }
+
+  const payload = {
+    patientName: patient.userId?.name || 'Patient',
+    patientEmail: patient.userId?.email || '',
+    patientExternalId: String(patient._id),
+    doctor: doctor.userId?.name || 'Doctor',
+    doctorSpecialty: doctor.specialization || '',
+    condition: String(condition || '').trim(),
+    medicines: medicines.map((item) => ({
+      name: String(item?.name || '').trim(),
+      dose: String(item?.dose || '').trim(),
+      frequency: String(item?.frequency || '').trim(),
+      duration: String(item?.duration || '').trim(),
+      instructions: String(item?.instructions || '').trim(),
+    })).filter((item) => item.name && item.dose && item.frequency),
+    notes: String(notes || '').trim(),
+    status: ['active', 'completed', 'expired'].includes(status) ? status : 'active',
+    validUntil: validUntil || undefined,
+  };
+
+  if (payload.medicines.length === 0) {
+    throw new ApiError(400, 'Medicines must include name, dose, and frequency');
+  }
+
+  const created = await createPatientPrescription(payload);
+
+  res.status(201).json({
+    success: true,
+    message: 'Prescription created for patient app',
+    data: created,
+  });
+});
+
+export const listPatientDiagnostics = asyncHandler(async (req, res) => {
+  const { doctorId } = req.user;
+  const { patientId } = req.params;
+
+  const patient = await Patient.findOne({
+    _id: patientId,
+    assignedDoctorId: doctorId,
+  }).populate('userId', 'name email phone');
+
+  if (!patient) {
+    throw new ApiError(403, 'Doctor does not have access to this patient');
+  }
+
+  const patientEmail = String(patient.userId?.email || '').trim().toLowerCase();
+  if (!patientEmail) {
+    throw new ApiError(400, 'Patient email is missing');
+  }
+
+  const diagnostics = await listPatientDiagnosticsByEmail(patientEmail);
+
+  res.status(200).json({
+    success: true,
+    message: 'Patient diagnostics retrieved',
+    data: Array.isArray(diagnostics) ? diagnostics : [],
+  });
+});
+
+export const createPatientDiagnosticFromDoctor = asyncHandler(async (req, res) => {
+  const { doctorId } = req.user;
+  const { patientId } = req.params;
+  const {
+    test,
+    type = 'lab',
+    result,
+    status = 'pending',
+    date,
+    description,
+    referenceRange,
+    additionalNotes,
+  } = req.body || {};
+
+  if (!test || !result) {
+    throw new ApiError(400, 'test and result are required');
+  }
+
+  const patient = await Patient.findOne({
+    _id: patientId,
+    assignedDoctorId: doctorId,
+  }).populate('userId', 'name email phone');
+
+  if (!patient) {
+    throw new ApiError(403, 'Doctor does not have access to this patient');
+  }
+
+  const doctor = await Doctor.findById(doctorId).populate('userId', 'name email');
+  if (!doctor) {
+    throw new ApiError(404, 'Doctor not found');
+  }
+
+  const created = await createPatientDiagnostic({
+    patientName: patient.userId?.name || 'Patient',
+    patientEmail: patient.userId?.email || '',
+    patientExternalId: String(patient._id),
+    test: String(test).trim(),
+    type: ['vital', 'lab', 'imaging', 'genetic'].includes(type) ? type : 'lab',
+    result: String(result).trim(),
+    status: ['normal', 'abnormal', 'critical', 'pending'].includes(status) ? status : 'pending',
+    date: date || undefined,
+    description: String(description || '').trim(),
+    doctor: doctor.userId?.name || 'Doctor',
+    referenceRange: String(referenceRange || '').trim(),
+    additionalNotes: String(additionalNotes || '').trim(),
+  });
+
+  res.status(201).json({
+    success: true,
+    message: 'Diagnostic record created for patient app',
+    data: created,
   });
 });
 

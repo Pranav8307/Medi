@@ -17,6 +17,7 @@ const doctorSchema = new mongoose.Schema(
         'Dermatology',
         'Orthopedics',
         'General Medicine',
+        'General Physician',
         'ENT',
         'Psychiatry',
         'Oncology',

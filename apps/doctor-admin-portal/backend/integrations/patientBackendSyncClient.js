@@ -90,6 +90,92 @@ async function parseErrorMessage(response) {
   return `HTTP ${response.status}`;
 }
 
+async function requestPatientBackend({ method = 'GET', path = '', body, query } = {}) {
+  const apiBases = resolvePatientBackendApiBases();
+  if (apiBases.length === 0) {
+    throw new Error('Patient backend API base URL is not configured');
+  }
+
+  const queryParams = new URLSearchParams();
+  Object.entries(query || {}).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    queryParams.set(key, String(value));
+  });
+
+  const queryString = queryParams.toString();
+  const resourcePath = path.startsWith('/') ? path : `/${path}`;
+  const failures = [];
+
+  for (const apiBase of apiBases) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
+    try {
+      const url = `${apiBase}${resourcePath}${queryString ? `?${queryString}` : ''}`;
+      const response = await fetch(url, {
+        method,
+        headers: buildHeaders(),
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const message = await parseErrorMessage(response);
+        failures.push(`${apiBase}${resourcePath} => ${message}`);
+        continue;
+      }
+
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        payload = null;
+      }
+
+      cachedPatientBackendApiBase = apiBase;
+      return payload;
+    } catch (error) {
+      failures.push(`${apiBase}${resourcePath} => ${error.message}`);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  throw new Error(`Patient backend request failed. Tried: ${failures.join(' | ')}`);
+}
+
+export async function createPatientPrescription(payload) {
+  return requestPatientBackend({
+    method: 'POST',
+    path: '/prescriptions',
+    body: payload,
+  });
+}
+
+export async function createPatientDiagnostic(payload) {
+  return requestPatientBackend({
+    method: 'POST',
+    path: '/diagnostics',
+    body: payload,
+  });
+}
+
+export async function listPatientPrescriptionsByEmail(patientEmail) {
+  return requestPatientBackend({
+    method: 'GET',
+    path: '/prescriptions',
+    query: { patientEmail },
+  });
+}
+
+export async function listPatientDiagnosticsByEmail(patientEmail) {
+  return requestPatientBackend({
+    method: 'GET',
+    path: '/diagnostics',
+    query: { patientEmail },
+  });
+}
+
 export async function syncAppointmentStatusToPatientBackend(appointment) {
   if (!appointment) {
     return { ok: false, reason: 'Missing appointment payload' };

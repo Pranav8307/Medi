@@ -1,5 +1,9 @@
 import express from 'express';
-import { getPublicVerifiedDoctors } from '../controllers/publicController.js';
+import {
+	getPublicDoctorReviews,
+	getPublicVerifiedDoctors,
+	submitPublicDoctorReview,
+} from '../controllers/publicController.js';
 import {
 	deleteExternalAppointment,
 	upsertExternalAppointment,
@@ -9,6 +13,8 @@ import {
 const router = express.Router();
 
 router.get('/doctors', getPublicVerifiedDoctors);
+router.get('/doctors/:doctorId/reviews', getPublicDoctorReviews);
+router.post('/doctors/:doctorId/reviews', submitPublicDoctorReview);
 router.post(
 	'/integrations/appointments/sync',
 	verifyDoctorPortalSyncKey,

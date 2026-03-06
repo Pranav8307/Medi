@@ -5,7 +5,18 @@ const Diagnostic = require('../models/diagnostic');
 // Get all diagnostics
 router.get('/', async (req, res) => {
     try {
-        const diagnostics = await Diagnostic.find().sort({ createdAt: -1 });
+        const { patientEmail, patientExternalId } = req.query || {};
+        const query = {};
+
+        if (patientEmail) {
+            query.patientEmail = String(patientEmail).trim().toLowerCase();
+        }
+
+        if (patientExternalId) {
+            query.patientExternalId = String(patientExternalId).trim();
+        }
+
+        const diagnostics = await Diagnostic.find(query).sort({ createdAt: -1 });
         res.json(diagnostics);
     } catch (error) {
         res.status(500).json({ error: error.message });

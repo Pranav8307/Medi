@@ -175,6 +175,52 @@ export const rejectDoctor = asyncHandler(async (req, res) => {
   });
 });
 
+export const deleteDoctor = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  const doctor = await Doctor.findById(id).populate('userId', 'name email');
+  if (!doctor) {
+    throw new ApiError(404, 'Doctor not found');
+  }
+
+  const activeAppointments = await Appointment.countDocuments({
+    doctorId: id,
+    status: { $in: ['scheduled', 'confirmed'] },
+  });
+
+  if (activeAppointments > 0) {
+    throw new ApiError(
+      409,
+      `Doctor has ${activeAppointments} active appointment(s). Reassign or cancel them before removal.`
+    );
+  }
+
+  await Promise.all([
+    Appointment.deleteMany({ doctorId: id }),
+    Review.deleteMany({ doctorId: id }),
+    Patient.updateMany({ assignedDoctorId: id }, { $set: { assignedDoctorId: null } }),
+    Notification.deleteMany({
+      $or: [{ recipientUserId: doctor.userId?._id }, { senderUserId: doctor.userId?._id }],
+    }),
+  ]);
+
+  await Doctor.findByIdAndDelete(id);
+
+  if (doctor.userId?._id) {
+    await User.findByIdAndDelete(doctor.userId._id);
+  }
+
+  res.status(200).json({
+    success: true,
+    message: 'Doctor removed successfully',
+    data: {
+      doctorId: id,
+      name: doctor.userId?.name || 'Doctor',
+      email: doctor.userId?.email || null,
+    },
+  });
+});
+
 export const getAppointments = asyncHandler(async (req, res) => {
   const { status, doctorId, page = 1, limit = 10 } = req.query;
   let query = {};

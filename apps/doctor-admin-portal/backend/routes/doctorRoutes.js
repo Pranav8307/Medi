@@ -12,6 +12,11 @@ import {
   cancelAppointment,
   getDoctorPatients,
   getPatientProfile,
+  updatePatientRiskLevel,
+  listPatientPrescriptions,
+  createPatientPrescriptionFromDoctor,
+  listPatientDiagnostics,
+  createPatientDiagnosticFromDoctor,
   getPatientHealthTrends,
   getDoctorAlerts,
   acknowledgeAlert,
@@ -44,6 +49,11 @@ router.patch('/appointments/:appointmentId/cancel', verifyDoctor, cancelAppointm
 // Patients
 router.get('/patients', verifyDoctor, getDoctorPatients);
 router.get('/patients/:patientId', verifyDoctor, getPatientProfile);
+router.patch('/patients/:patientId/risk', verifyDoctor, updatePatientRiskLevel);
+router.get('/patients/:patientId/prescriptions', verifyDoctor, listPatientPrescriptions);
+router.post('/patients/:patientId/prescriptions', verifyDoctor, createPatientPrescriptionFromDoctor);
+router.get('/patients/:patientId/diagnostics', verifyDoctor, listPatientDiagnostics);
+router.post('/patients/:patientId/diagnostics', verifyDoctor, createPatientDiagnosticFromDoctor);
 router.get('/patients/:patientId/trends', verifyDoctor, getPatientHealthTrends);
 
 // Alerts

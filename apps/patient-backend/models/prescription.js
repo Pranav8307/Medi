@@ -22,11 +22,23 @@ const prescriptionSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    patientEmail: {
+        type: String,
+        lowercase: true,
+        trim: true,
+        index: true
+    },
+    patientExternalId: {
+        type: String,
+        trim: true,
+        index: true
+    },
     doctor: {
         type: String,
         required: true
     },
     doctorSpecialty: String,
+    condition: String,
     medicines: [medicineSchema],
     notes: String,
     status: {

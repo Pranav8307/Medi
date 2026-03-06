@@ -5,6 +5,17 @@ const diagnosticSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    patientEmail: {
+        type: String,
+        lowercase: true,
+        trim: true,
+        index: true
+    },
+    patientExternalId: {
+        type: String,
+        trim: true,
+        index: true
+    },
     test: {
         type: String,
         required: true

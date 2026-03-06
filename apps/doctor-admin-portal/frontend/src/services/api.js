@@ -90,6 +90,7 @@ export const adminAPI = {
   getDoctorById: (id) => apiClient.get(`/admin/doctors/${id}`),
   verifyDoctor: (id) => apiClient.put(`/admin/doctors/${id}/verify`),
   rejectDoctor: (id, data) => apiClient.put(`/admin/doctors/${id}/reject`, data),
+  deleteDoctor: (id) => apiClient.delete(`/admin/doctors/${id}`),
   
   // Patient Management
   getAllPatients: (params) => apiClient.get('/admin/patients', { params }),
@@ -157,6 +158,16 @@ export const doctorAPI = {
   // Patient Management
   getDoctorPatients: (params) => apiClient.get('/doctor/patients', { params }),
   getPatientProfile: (patientId) => apiClient.get(`/doctor/patients/${patientId}`),
+  updatePatientRisk: (patientId, riskLevel) =>
+    apiClient.patch(`/doctor/patients/${patientId}/risk`, { riskLevel }),
+  getPatientPrescriptions: (patientId) =>
+    apiClient.get(`/doctor/patients/${patientId}/prescriptions`),
+  createPatientPrescription: (patientId, data) =>
+    apiClient.post(`/doctor/patients/${patientId}/prescriptions`, data),
+  getPatientDiagnostics: (patientId) =>
+    apiClient.get(`/doctor/patients/${patientId}/diagnostics`),
+  createPatientDiagnostic: (patientId, data) =>
+    apiClient.post(`/doctor/patients/${patientId}/diagnostics`, data),
   getPatientTrends: (patientId) => apiClient.get(`/doctor/patients/${patientId}/trends`),
   
   // Appointments

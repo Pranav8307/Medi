@@ -5,6 +5,7 @@ import {
   getDoctorById,
   verifyDoctor,
   rejectDoctor,
+  deleteDoctor,
   getAppointments,
   getFeedback,
   getReports,
@@ -49,6 +50,9 @@ router.put('/doctors/:id/verify', verifyAdmin, verifyDoctor);
 
 // Reject doctor
 router.put('/doctors/:id/reject', verifyAdmin, rejectDoctor);
+
+// Delete doctor
+router.delete('/doctors/:id', verifyAdmin, deleteDoctor);
 
 // ============================================
 // PATIENT MANAGEMENT
