@@ -102,9 +102,13 @@ export default function PrescriptionsScreen({ navigation }) {
       </StaggerFadeIn>
 
       {loading ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+        <View style={styles.listContainer}>
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+        </View>
       ) : (
         <FlatList
+          style={styles.list}
+          nestedScrollEnabled
           data={filtered}
           keyExtractor={(item) => String(item.id || item._id)}
           renderItem={({ item, index }) => (
@@ -127,7 +131,7 @@ export default function PrescriptionsScreen({ navigation }) {
           )}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadData(true)} tintColor={colors.primary} />}
           ListEmptyComponent={<Text style={styles.empty}>No prescriptions in this tab.</Text>}
-          contentContainerStyle={{ paddingBottom: 20 }}
+          contentContainerStyle={styles.listContent}
         />
       )}
     </ScreenLayout>
@@ -197,11 +201,13 @@ const createStyles = (colors) => StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginTop: 10,
   },
   primaryBtn: {
     minWidth: 130,
+    flexGrow: 1,
   },
   secondaryBtn: {
     borderWidth: 1,
@@ -209,6 +215,8 @@ const createStyles = (colors) => StyleSheet.create({
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 12,
+    flexGrow: 1,
+    alignItems: 'center',
   },
   secondaryText: {
     color: colors.text,
@@ -219,5 +227,13 @@ const createStyles = (colors) => StyleSheet.create({
     color: colors.subtext,
     marginTop: 20,
   },
+  listContainer: {
+    flex: 1,
+  },
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    paddingBottom: 20,
+  },
 });
-

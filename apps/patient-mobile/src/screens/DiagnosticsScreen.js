@@ -121,9 +121,13 @@ export default function DiagnosticsScreen() {
       {explainLoading && <ActivityIndicator color={colors.primary} style={{ marginBottom: 10 }} />}
 
       {loading ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+        <View style={styles.listContainer}>
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+        </View>
       ) : (
         <FlatList
+          style={styles.list}
+          nestedScrollEnabled
           data={items}
           keyExtractor={(item) => String(item.id || item._id)}
           renderItem={({ item, index }) => (
@@ -133,7 +137,7 @@ export default function DiagnosticsScreen() {
           )}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadData(true)} tintColor={colors.primary} />}
           ListEmptyComponent={<Text style={styles.empty}>No diagnostics found.</Text>}
-          contentContainerStyle={{ paddingBottom: 20 }}
+          contentContainerStyle={styles.listContent}
         />
       )}
     </ScreenLayout>
@@ -143,11 +147,13 @@ export default function DiagnosticsScreen() {
 const createStyles = (colors) => StyleSheet.create({
   statsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 12,
   },
   statCard: {
-    flex: 1,
+    flexBasis: '48%',
+    flexGrow: 1,
     padding: 8,
   },
   statLabel: {
@@ -226,5 +232,14 @@ const createStyles = (colors) => StyleSheet.create({
     textAlign: 'center',
     color: colors.subtext,
     marginTop: 20,
+  },
+  listContainer: {
+    flex: 1,
+  },
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    paddingBottom: 20,
   },
 });

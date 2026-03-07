@@ -197,6 +197,14 @@ export default function AiAssistantScreen({ navigation }) {
     };
   }, []);
 
+  useEffect(() => {
+    // Auto-scroll only when a new message is appended.
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [messages]);
+
   const navigateFromVoicePayload = (voiceData) => {
     const routeInfo = mapVoiceScreenToRoute(voiceData?.navigation?.screen);
     if (!routeInfo) return;
@@ -478,11 +486,12 @@ export default function AiAssistantScreen({ navigation }) {
         <StaggerFadeIn index={1} style={{ flex: 1 }}>
           <FlatList
             ref={listRef}
+            style={styles.chatList}
+            scrollEnabled
+            nestedScrollEnabled
             data={messages}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => <Bubble item={item} styles={styles} />}
-            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
-            onLayout={() => listRef.current?.scrollToEnd({ animated: false })}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             contentContainerStyle={[
@@ -559,6 +568,12 @@ const createStyles = (colors) =>
     chatContent: {
       paddingBottom: 14,
       paddingHorizontal: 2,
+      flexGrow: 1,
+      justifyContent: 'flex-end',
+    },
+    chatList: {
+      flex: 1,
+      minHeight: 180,
     },
     bubble: {
       borderRadius: 14,

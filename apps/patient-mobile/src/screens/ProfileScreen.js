@@ -28,7 +28,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <ScreenLayout title="My Profile" subtitle="Account, session and app access">
+    <ScreenLayout title="My Profile" subtitle="Account, session and app access" scroll>
       <StaggerFadeIn index={0}>
       <View style={styles.card}>
         <Text style={styles.label}>Name</Text>
@@ -97,10 +97,12 @@ const createStyles = (colors) =>
     themeRow: {
       marginTop: 14,
       flexDirection: 'row',
+      flexWrap: 'wrap',
       gap: 10,
     },
     themeBtn: {
-      flex: 1,
+      flexGrow: 1,
+      minWidth: 120,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.surface,
