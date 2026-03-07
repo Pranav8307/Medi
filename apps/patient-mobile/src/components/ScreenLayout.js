@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import AmbientParticles from './AmbientParticles';
@@ -8,7 +8,7 @@ import HolographicBackdrop from './HolographicBackdrop';
 import { useTheme } from '../context/ThemeContext';
 
 export default function ScreenLayout({ title, subtitle, children, scroll = true, right, keyboardAware = true }) {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, toggleTheme } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = createStyles(colors, insets.top);
   const dateLabel = new Date().toLocaleDateString(undefined, {
@@ -43,9 +43,15 @@ export default function ScreenLayout({ title, subtitle, children, scroll = true,
                   <View style={styles.metaChip}>
                     <Text style={styles.metaChipText}>{dateLabel}</Text>
                   </View>
-                  <View style={styles.metaChip}>
+                  <TouchableOpacity
+                    style={[styles.metaChip, styles.modeChip]}
+                    activeOpacity={0.85}
+                    onPress={toggleTheme}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+                  >
                     <Text style={styles.metaChipText}>{modeLabel} Mode</Text>
-                  </View>
+                  </TouchableOpacity>
                 </View>
                 <View style={styles.header}>
                   <View style={{ flex: 1 }}>
@@ -65,9 +71,15 @@ export default function ScreenLayout({ title, subtitle, children, scroll = true,
                     <View style={styles.metaChip}>
                       <Text style={styles.metaChipText}>{dateLabel}</Text>
                     </View>
-                    <View style={styles.metaChip}>
+                    <TouchableOpacity
+                      style={[styles.metaChip, styles.modeChip]}
+                      activeOpacity={0.85}
+                      onPress={toggleTheme}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+                    >
                       <Text style={styles.metaChipText}>{modeLabel} Mode</Text>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                   <View style={styles.header}>
                     <View style={{ flex: 1 }}>
@@ -146,6 +158,9 @@ const createStyles = (colors, topInset) =>
       backgroundColor: colors.surfaceAlt,
       paddingHorizontal: 10,
       paddingVertical: 5,
+    },
+    modeChip: {
+      borderColor: colors.primary,
     },
     metaChipText: {
       color: colors.subtext,
