@@ -169,6 +169,8 @@ export const adminAPI = {
   replyNotification: (id, data) => apiClient.post(`/notifications/${id}/reply`, data),
   getUnreadCount: () => apiClient.get('/notifications/me/unread-count'),
   getNotifications: (params) => apiClient.get('/notifications/me', { params }),
+  markAllNotificationsRead: () => apiClient.patch('/notifications/me/read-all'),
+  clearNotifications: () => apiClient.delete('/notifications/me/clear'),
   markNotificationRead: (id) => apiClient.patch(`/notifications/${id}/read`),
 };
 
@@ -229,6 +231,8 @@ export const doctorAPI = {
   replyNotification: (id, data) => apiClient.post(`/notifications/${id}/reply`, data),
   getNotifications: (params) => apiClient.get('/notifications/me', { params }),
   getUnreadCount: () => apiClient.get('/notifications/me/unread-count'),
+  markAllNotificationsRead: () => apiClient.patch('/notifications/me/read-all'),
+  clearNotifications: () => apiClient.delete('/notifications/me/clear'),
   markNotificationRead: (id) => apiClient.patch(`/notifications/${id}/read`),
 };
 

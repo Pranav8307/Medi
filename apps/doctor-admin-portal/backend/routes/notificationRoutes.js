@@ -4,6 +4,8 @@ import {
   getMyNotifications,
   getUnreadCount,
   markNotificationRead,
+  markAllNotificationsRead,
+  clearMyNotifications,
   adminSendDoctorMessage,
   doctorSendAdminMessage,
   replyToNotification,
@@ -14,6 +16,8 @@ const router = express.Router();
 // Current user notifications (admin/doctor/patient if needed)
 router.get('/me', verifyToken, getMyNotifications);
 router.get('/me/unread-count', verifyToken, getUnreadCount);
+router.patch('/me/read-all', verifyToken, markAllNotificationsRead);
+router.delete('/me/clear', verifyToken, clearMyNotifications);
 router.patch('/:id/read', verifyToken, markNotificationRead);
 router.post('/:id/reply', verifyToken, replyToNotification);
 

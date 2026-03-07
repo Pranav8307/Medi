@@ -5,7 +5,7 @@ import { asyncHandler, ApiError } from '../utils/errors.js';
 
 export const getMyNotifications = asyncHandler(async (req, res) => {
   const userId = req.user?.id;
-  const role = req.user?.role;
+  const role = String(req.user?.role || '').toLowerCase();
 
   if (!userId || !role) {
     throw new ApiError(401, 'Unauthorized');
@@ -42,7 +42,7 @@ export const getMyNotifications = asyncHandler(async (req, res) => {
 
 export const getUnreadCount = asyncHandler(async (req, res) => {
   const userId = req.user?.id;
-  const role = req.user?.role;
+  const role = String(req.user?.role || '').toLowerCase();
 
   if (!userId || !role) {
     throw new ApiError(401, 'Unauthorized');
@@ -63,7 +63,7 @@ export const getUnreadCount = asyncHandler(async (req, res) => {
 
 export const markNotificationRead = asyncHandler(async (req, res) => {
   const userId = req.user?.id;
-  const role = req.user?.role;
+  const role = String(req.user?.role || '').toLowerCase();
   const { id } = req.params;
 
   const notif = await Notification.findOneAndUpdate(
@@ -80,6 +80,46 @@ export const markNotificationRead = asyncHandler(async (req, res) => {
     success: true,
     message: 'Notification marked as read',
     data: notif,
+  });
+});
+
+export const markAllNotificationsRead = asyncHandler(async (req, res) => {
+  const userId = req.user?.id;
+  const role = String(req.user?.role || '').toLowerCase();
+
+  if (!userId || !role) {
+    throw new ApiError(401, 'Unauthorized');
+  }
+
+  const result = await Notification.updateMany(
+    { recipientUserId: userId, recipientRole: role, readAt: null },
+    { $set: { readAt: new Date() } }
+  );
+
+  res.status(200).json({
+    success: true,
+    message: 'All notifications marked as read',
+    data: { modifiedCount: result.modifiedCount || 0 },
+  });
+});
+
+export const clearMyNotifications = asyncHandler(async (req, res) => {
+  const userId = req.user?.id;
+  const role = String(req.user?.role || '').toLowerCase();
+
+  if (!userId || !role) {
+    throw new ApiError(401, 'Unauthorized');
+  }
+
+  const result = await Notification.deleteMany({
+    recipientUserId: userId,
+    recipientRole: role,
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'All notifications cleared',
+    data: { deletedCount: result.deletedCount || 0 },
   });
 });
 

@@ -47,6 +47,7 @@ export default function TopBar({ role }) {
   const [notifOpen, setNotifOpen] = useState(false)
   const [notifs, setNotifs] = useState([])
   const [criticalCount, setCriticalCount] = useState(0)
+  const [notifLoading, setNotifLoading] = useState(false)
 
   const [profileOpen, setProfileOpen] = useState(false)
   const [userVersion, setUserVersion] = useState(0)
@@ -116,37 +117,59 @@ export default function TopBar({ role }) {
     }
   }, [debounced, role])
 
-  // Notifications — show critical alerts
+  // Notifications dropdown — show latest messages/notifications
   useEffect(() => {
     let active = true
     const load = async () => {
       try {
-        if (role === 'doctor') {
-          const res = await doctorAPI.getAlerts({ status: 'active', limit: 8 })
-          const list = res.data || []
-          if (!active) return
-          setNotifs(list)
-          setCriticalCount(list.filter((a) => a.severity === 'Critical').length)
-        } else {
-          const res = await adminAPI.getCriticalAlerts()
-          const list = res.data || []
-          if (!active) return
-          setNotifs(list.slice(0, 8))
-          setCriticalCount(list.length)
-        }
+        setNotifLoading(true)
+        const api = role === 'doctor' ? doctorAPI : adminAPI
+        const res = await api.getNotifications({ page: 1, limit: 8 })
+        const list = res.data || []
+        if (!active) return
+        setNotifs(list)
+        setCriticalCount(
+          list.filter((item) => !item.readAt && (item.severity === 'warning' || item.severity === 'error')).length
+        )
       } catch {
         if (!active) return
         setNotifs([])
         setCriticalCount(0)
+      } finally {
+        if (active) setNotifLoading(false)
       }
     }
+
     load()
-    const t = setInterval(load, 15000)
+    const onManualRefresh = () => load()
+    window.addEventListener('notifications:refresh', onManualRefresh)
+    const t = setInterval(load, 1000)
+
     return () => {
       active = false
       clearInterval(t)
+      window.removeEventListener('notifications:refresh', onManualRefresh)
     }
   }, [role])
+
+  const openMessagesPage = () => {
+    setNotifOpen(false)
+    navigate(role === 'doctor' ? '/doctor/messages' : '/admin/messages')
+  }
+
+  const openNotification = async (notification) => {
+    try {
+      if (!notification?.readAt) {
+        const api = role === 'doctor' ? doctorAPI : adminAPI
+        await api.markNotificationRead(notification._id)
+        window.dispatchEvent(new Event('notifications:refresh'))
+      }
+    } catch {
+      // Keep navigation responsive even if mark-read fails.
+    } finally {
+      openMessagesPage()
+    }
+  }
 
   const logout = () => {
     localStorage.removeItem('token')
@@ -275,50 +298,61 @@ export default function TopBar({ role }) {
                 <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-soft overflow-hidden">
                   <div className="px-4 py-3 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
                     <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      Alerts
+                      Messages & Alerts
                     </p>
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       Live
                     </span>
                   </div>
                   <div className="max-h-80 overflow-auto">
-                    {notifs.length === 0 ? (
+                    {notifLoading ? (
                       <div className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400">
-                        No alerts right now.
+                        Loading...
+                      </div>
+                    ) : notifs.length === 0 ? (
+                      <div className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400">
+                        No messages right now.
                       </div>
                     ) : (
-                      notifs.map((a) => (
-                        <div
-                          key={a._id}
-                          className="px-4 py-3 border-b border-slate-100 dark:border-slate-800"
+                      notifs.map((item) => (
+                        <button
+                          key={item._id}
+                          onClick={() => openNotification(item)}
+                          className={`w-full text-left px-4 py-3 border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors ${
+                            item.readAt ? '' : 'bg-primary-50/40 dark:bg-primary-900/10'
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-3">
                             <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
-                              {a.alertType}
+                              {item.title || item.category}
                             </p>
                             <span
                               className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                                a.severity === 'Critical'
+                                item.severity === 'error'
                                   ? 'bg-red-100 text-red-700'
-                                  : 'bg-orange-100 text-orange-700'
+                                  : item.severity === 'warning'
+                                    ? 'bg-amber-100 text-amber-700'
+                                    : item.severity === 'success'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-sky-100 text-sky-700'
                               }`}
                             >
-                              {a.severity}
+                              {item.severity || 'info'}
                             </span>
                           </div>
                           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                            {a.message}
+                            {item.message}
                           </p>
-                        </div>
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            {new Date(item.createdAt).toLocaleString()}
+                          </p>
+                        </button>
                       ))
                     )}
                   </div>
                   <div className="px-4 py-3 bg-slate-50 dark:bg-slate-900/40 flex items-center justify-between">
                     <button
-                      onClick={() => {
-                        setNotifOpen(false)
-                        toast.info('Open Alerts in the Alerts page next')
-                      }}
+                      onClick={openMessagesPage}
                       className="text-xs font-semibold text-primary-700 dark:text-primary-300 hover:underline"
                     >
                       View all

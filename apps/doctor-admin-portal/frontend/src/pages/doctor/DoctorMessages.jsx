@@ -25,20 +25,25 @@ export default function DoctorMessages() {
 
   const unreadCount = useMemo(() => items.filter((n) => !n.readAt).length, [items])
 
-  const load = async () => {
+  const load = async (options = {}) => {
+    const { showLoader = true } = options
     try {
-      setLoading(true)
+      if (showLoader) setLoading(true)
       const res = await doctorAPI.getNotifications({ page: 1, limit: 50 })
       setItems(res.data || [])
     } catch (err) {
       toast.error(err?.response?.data?.message || err.message || 'Failed to load messages')
     } finally {
-      setLoading(false)
+      if (showLoader) setLoading(false)
     }
   }
 
   useEffect(() => {
     load()
+    const interval = setInterval(() => {
+      load({ showLoader: false })
+    }, 1000)
+    return () => clearInterval(interval)
   }, [])
 
   const markRead = async (id) => {
@@ -87,6 +92,31 @@ export default function DoctorMessages() {
     }
   }
 
+  const markAllRead = async () => {
+    try {
+      await doctorAPI.markAllNotificationsRead()
+      setItems((prev) => prev.map((n) => (n.readAt ? n : { ...n, readAt: new Date().toISOString() })))
+      toast.success('All messages marked as read')
+      window.dispatchEvent(new Event('notifications:refresh'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to mark all as read')
+    }
+  }
+
+  const clearAll = async () => {
+    const confirmed = window.confirm('Clear all messages from inbox?')
+    if (!confirmed) return
+
+    try {
+      await doctorAPI.clearNotifications()
+      setItems([])
+      toast.success('Inbox cleared')
+      window.dispatchEvent(new Event('notifications:refresh'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to clear inbox')
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -99,7 +129,7 @@ export default function DoctorMessages() {
           </p>
         </div>
         <button
-          onClick={load}
+          onClick={() => load()}
           className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors"
         >
           Refresh
@@ -153,6 +183,13 @@ export default function DoctorMessages() {
             <Send className="w-4 h-4" /> {sending ? 'Sending...' : 'Send to Admin'}
           </button>
         </form>
+      )}
+
+      {activeTab === 'inbox' && (
+        <div className="flex items-center justify-end gap-2">
+          <button onClick={markAllRead} className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">Read All</button>
+          <button onClick={clearAll} className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700">Clear All</button>
+        </div>
       )}
 
       {activeTab === 'inbox' && (

@@ -39,21 +39,27 @@ export default function AdminMessages() {
     }
   }, [])
 
-  const loadInbox = async () => {
+  const loadInbox = async (options = {}) => {
+    const { showLoader = true } = options
     try {
-      setInboxLoading(true)
+      if (showLoader) setInboxLoading(true)
       const res = await adminAPI.getNotifications({ page: 1, limit: 100 })
       const messages = (res.data || []).filter((n) => n.category === 'MESSAGE' || n.category === 'SYSTEM' || n.category === 'VERIFICATION')
       setInboxItems(messages)
     } catch (err) {
       toast.error(err?.response?.data?.message || err.message || 'Failed to load inbox')
     } finally {
-      setInboxLoading(false)
+      if (showLoader) setInboxLoading(false)
     }
   }
 
   useEffect(() => {
     loadInbox()
+    const interval = setInterval(() => {
+      loadInbox({ showLoader: false })
+    }, 1000)
+
+    return () => clearInterval(interval)
   }, [])
 
   const onSend = async (e) => {
@@ -104,6 +110,31 @@ export default function AdminMessages() {
     }
   }
 
+  const markAllRead = async () => {
+    try {
+      await adminAPI.markAllNotificationsRead()
+      setInboxItems((prev) => prev.map((n) => (n.readAt ? n : { ...n, readAt: new Date().toISOString() })))
+      toast.success('All messages marked as read')
+      window.dispatchEvent(new Event('notifications:refresh'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to mark all as read')
+    }
+  }
+
+  const clearAll = async () => {
+    const confirmed = window.confirm('Clear all messages from inbox?')
+    if (!confirmed) return
+
+    try {
+      await adminAPI.clearNotifications()
+      setInboxItems([])
+      toast.success('Inbox cleared')
+      window.dispatchEvent(new Event('notifications:refresh'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to clear inbox')
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div>
@@ -138,7 +169,11 @@ export default function AdminMessages() {
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/40 p-6 space-y-4">
           <div className="flex items-center justify-between">
             <p className="font-semibold text-slate-900 dark:text-white">Incoming Messages</p>
-            <button onClick={loadInbox} className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">Refresh</button>
+            <div className="flex items-center gap-2">
+              <button onClick={markAllRead} className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">Read All</button>
+              <button onClick={clearAll} className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700">Clear All</button>
+              <button onClick={() => loadInbox()} className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">Refresh</button>
+            </div>
           </div>
 
           {inboxLoading ? (
