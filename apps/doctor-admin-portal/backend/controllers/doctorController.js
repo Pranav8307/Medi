@@ -24,6 +24,87 @@ async function mirrorStatusToPatientBackend(appointment) {
   }
 }
 
+function normalizeDoctorLocation(location) {
+  if (!location || typeof location !== 'object' || Array.isArray(location)) {
+    throw new ApiError(400, 'Location must be an object');
+  }
+
+  const normalized = {
+    clinicName: String(location.clinicName || '').trim(),
+    addressLine1: String(location.addressLine1 || '').trim(),
+    addressLine2: String(location.addressLine2 || '').trim(),
+    city: String(location.city || '').trim(),
+    state: String(location.state || '').trim(),
+    country: String(location.country || '').trim(),
+    postalCode: String(location.postalCode || '').trim(),
+    latitude: null,
+    longitude: null,
+  };
+
+  if (location.latitude !== undefined && location.latitude !== null && String(location.latitude).trim() !== '') {
+    const latitude = Number(location.latitude);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+      throw new ApiError(400, 'Latitude must be a number between -90 and 90');
+    }
+    normalized.latitude = latitude;
+  }
+
+  if (
+    location.longitude !== undefined &&
+    location.longitude !== null &&
+    String(location.longitude).trim() !== ''
+  ) {
+    const longitude = Number(location.longitude);
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      throw new ApiError(400, 'Longitude must be a number between -180 and 180');
+    }
+    normalized.longitude = longitude;
+  }
+
+  if ((normalized.latitude === null) !== (normalized.longitude === null)) {
+    throw new ApiError(400, 'Both latitude and longitude are required when adding coordinates');
+  }
+
+  const hasAnyLocationValue = Object.values(normalized).some((value) => value !== null && value !== '');
+  const hasAnyAddressValue =
+    normalized.clinicName ||
+    normalized.addressLine1 ||
+    normalized.addressLine2 ||
+    normalized.city ||
+    normalized.state ||
+    normalized.country ||
+    normalized.postalCode;
+
+  if (hasAnyAddressValue) {
+    if (!normalized.addressLine1) {
+      throw new ApiError(400, 'Address line 1 is required when updating location');
+    }
+    if (!normalized.city) {
+      throw new ApiError(400, 'City is required when updating location');
+    }
+    if (!normalized.state) {
+      throw new ApiError(400, 'State is required when updating location');
+    }
+    if (!normalized.postalCode) {
+      throw new ApiError(400, 'Postal code is required when updating location');
+    }
+  }
+
+  if (normalized.postalCode && !/^[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(normalized.postalCode)) {
+    throw new ApiError(400, 'Postal code format is invalid');
+  }
+
+  if (hasAnyLocationValue && !hasAnyAddressValue && normalized.latitude === null && normalized.longitude === null) {
+    throw new ApiError(400, 'Provide either a valid address or both latitude and longitude');
+  }
+
+  if (!normalized.country) {
+    normalized.country = 'India';
+  }
+
+  return normalized;
+}
+
 export const getDoctorProfile = asyncHandler(async (req, res) => {
   const { doctorId } = req.user;
 
@@ -42,7 +123,7 @@ export const getDoctorProfile = asyncHandler(async (req, res) => {
 
 export const updateDoctorProfile = asyncHandler(async (req, res) => {
   const { doctorId } = req.user;
-  const { bio, qualifications, consultationFee, availableSlots, workingDays, avatar } = req.body;
+  const { bio, qualifications, consultationFee, availableSlots, workingDays, avatar, location } = req.body;
 
   const doctor = await Doctor.findById(doctorId);
 
@@ -85,6 +166,10 @@ export const updateDoctorProfile = asyncHandler(async (req, res) => {
     doctorUpdates.workingDays = workingDays
       .map((day) => String(day || '').trim())
       .filter(Boolean);
+  }
+
+  if (location !== undefined) {
+    doctorUpdates.location = normalizeDoctorLocation(location);
   }
 
   if (avatar !== undefined) {
@@ -939,4 +1024,3 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
     data: appointment,
   });
 });
-

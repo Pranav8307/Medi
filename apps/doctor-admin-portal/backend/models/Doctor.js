@@ -37,6 +37,17 @@ const doctorSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    location: {
+      clinicName: { type: String, default: '' },
+      addressLine1: { type: String, default: '' },
+      addressLine2: { type: String, default: '' },
+      city: { type: String, default: '' },
+      state: { type: String, default: '' },
+      country: { type: String, default: 'India' },
+      postalCode: { type: String, default: '' },
+      latitude: { type: Number, default: null },
+      longitude: { type: Number, default: null },
+    },
     consultationFee: {
       type: Number,
       required: true,
