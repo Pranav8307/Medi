@@ -6,6 +6,7 @@ import {
 import AppFooter from '../components/AppFooter'
 import TopBar from '../components/TopBar'
 import { motion } from 'framer-motion'
+import { useNotifications } from '../hooks/useNotifications'
 
 const navItems = [
   { to: 'dashboard', icon: LayoutDashboard, label: 'Overview' },
@@ -23,6 +24,9 @@ export default function DoctorLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('doctorSidebar') === 'collapsed')
   const [doctorUser, setDoctorUser] = useState(null)
+  
+  // Get unread notifications count
+  const { unreadCount } = useNotifications()
 
   useEffect(() => {
     const loadUser = () => {
@@ -81,21 +85,28 @@ export default function DoctorLayout() {
             {!collapsed && <span>Collapse</span>}
           </button>
         </div>
-        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+        <nav className={`flex-1 ${collapsed ? 'p-3' : 'p-4'} space-y-1 overflow-y-auto overflow-x-hidden`}>
           {navItems.map(({ to, icon: Icon, label }) => (
             <NavLink
               key={to}
               to={`/doctor/${to}`}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 relative ${
-                  isActive
-                    ? 'bg-primary-50 text-primary-700 font-semibold shadow-glow'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40 hover:text-slate-800 dark:hover:text-slate-100'
-                }`
-              }
+              className={({ isActive }) => {
+                const collapsedBase = 'flex items-center justify-center w-11 h-11 mx-auto rounded-xl transition-all duration-200 relative'
+                const expandedBase = 'flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 relative'
+                const activeStyles = 'bg-primary-50 text-primary-700 font-semibold shadow-glow'
+                const idleStyles = 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40 hover:text-slate-800 dark:hover:text-slate-100'
+                return `${collapsed ? collapsedBase : expandedBase} ${isActive ? activeStyles : idleStyles}`
+              }}
               title={collapsed ? label : undefined}
             >
-              <Icon className="w-5 h-5" />
+              <span className="relative inline-flex">
+                <Icon className="w-5 h-5" />
+                {to === 'messages' && unreadCount > 0 && (
+                  <span className="absolute -top-2 -right-2 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center leading-none border border-white dark:border-slate-900">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </span>
               {!collapsed && label}
             </NavLink>
           ))}

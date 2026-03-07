@@ -5,6 +5,8 @@ import {
   getDoctorById,
   verifyDoctor,
   rejectDoctor,
+  suspendDoctor,
+  unsuspendDoctor,
   deleteDoctor,
   getAppointments,
   getFeedback,
@@ -50,6 +52,12 @@ router.put('/doctors/:id/verify', verifyAdmin, verifyDoctor);
 
 // Reject doctor
 router.put('/doctors/:id/reject', verifyAdmin, rejectDoctor);
+
+// Suspend doctor
+router.patch('/doctors/:id/suspend', verifyAdmin, suspendDoctor);
+
+// Unsuspend doctor
+router.patch('/doctors/:id/unsuspend', verifyAdmin, unsuspendDoctor);
 
 // Delete doctor
 router.delete('/doctors/:id', verifyAdmin, deleteDoctor);

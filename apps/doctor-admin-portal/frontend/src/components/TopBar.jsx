@@ -12,6 +12,7 @@ import {
 import { adminAPI, doctorAPI } from '../services/api'
 import { toast } from '../utils/toast'
 import { useTheme } from '../hooks/useTheme'
+import { useNotifications } from '../hooks/useNotifications'
 
 function useDebounced(value, delayMs = 250) {
   const [debounced, setDebounced] = useState(value)
@@ -49,6 +50,7 @@ export default function TopBar({ role }) {
 
   const [profileOpen, setProfileOpen] = useState(false)
   const [userVersion, setUserVersion] = useState(0)
+  const { unreadCount } = useNotifications()
 
   const containerRef = useRef(null)
 
@@ -262,9 +264,9 @@ export default function TopBar({ role }) {
                 title="Notifications"
               >
                 <Bell className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                {criticalCount > 0 && (
+                {(unreadCount > 0 || criticalCount > 0) && (
                   <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] flex items-center justify-center font-bold">
-                    {Math.min(9, criticalCount)}
+                    {Math.min(99, unreadCount || criticalCount)}
                   </span>
                 )}
               </button>

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import Doctor from '../models/Doctor.js';
+import Notification from '../models/Notification.js';
 import { hashPassword, comparePassword, validateEmail } from '../utils/helpers.js';
 import { asyncHandler, ApiError } from '../utils/errors.js';
 import { generateDoctorRegistrationInsight } from '../integrations/pythonClient.js';
@@ -84,6 +85,13 @@ export const doctorLogin = asyncHandler(async (req, res) => {
       throw new ApiError(403, doctor.rejectionReason || 'Doctor profile was rejected by admin');
     }
     throw new ApiError(403, 'Doctor profile is pending admin verification');
+  }
+
+  if (doctor.accountStatus === 'suspended') {
+    throw new ApiError(
+      403,
+      doctor.suspendedReason || 'Your account is suspended by admin. Please contact support.'
+    );
   }
 
   const token = jwt.sign(
@@ -242,6 +250,23 @@ export const doctorRegister = asyncHandler(async (req, res) => {
     verificationStatus: doctor.verificationStatus,
     aiInsight,
   });
+
+  // Notify all admins that a new doctor registration is pending verification.
+  const adminUsers = await User.find({ role: 'admin' }).select('_id');
+  if (adminUsers.length > 0) {
+    await Notification.insertMany(
+      adminUsers.map((admin) => ({
+        senderUserId: user._id,
+        recipientUserId: admin._id,
+        recipientRole: 'admin',
+        category: 'VERIFICATION',
+        title: 'New doctor registration pending',
+        message: `Dr. ${user.name} (${doctor.specialization}) has registered and is waiting for verification.`,
+        severity: 'info',
+        metadata: { doctorId: doctor._id, userId: user._id, verificationStatus: doctor.verificationStatus },
+      }))
+    );
+  }
 
   const token = jwt.sign(
     { id: user._id, email: user.email, role: 'doctor', doctorId: doctor._id },

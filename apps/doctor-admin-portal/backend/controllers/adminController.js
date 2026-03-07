@@ -175,6 +175,96 @@ export const rejectDoctor = asyncHandler(async (req, res) => {
   });
 });
 
+export const suspendDoctor = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { reason } = req.body || {};
+
+  const doctor = await Doctor.findByIdAndUpdate(
+    id,
+    {
+      accountStatus: 'suspended',
+      suspendedAt: new Date(),
+      suspendedReason: reason || 'Suspended by admin',
+      isAvailable: false,
+    },
+    { new: true }
+  ).populate('userId', 'name email');
+
+  if (!doctor) {
+    throw new ApiError(404, 'Doctor not found');
+  }
+
+  await Notification.create({
+    senderUserId: req.user?.id || null,
+    recipientUserId: doctor.userId?._id,
+    recipientRole: 'doctor',
+    category: 'SYSTEM',
+    title: 'Account suspended',
+    message: `Your doctor account has been suspended by admin.${reason ? ` Reason: ${reason}` : ''}`,
+    severity: 'warning',
+    metadata: { doctorId: doctor._id, accountStatus: 'suspended', reason: reason || null },
+  });
+
+  await publishN8nEvent('doctor_suspended', {
+    doctorId: doctor._id,
+    userId: doctor.userId?._id,
+    email: doctor.userId?.email,
+    name: doctor.userId?.name,
+    reason: reason || null,
+    suspendedBy: req.user?.id || null,
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Doctor suspended successfully',
+    data: doctor,
+  });
+});
+
+export const unsuspendDoctor = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  const doctor = await Doctor.findByIdAndUpdate(
+    id,
+    {
+      accountStatus: 'active',
+      suspendedAt: null,
+      suspendedReason: null,
+      isAvailable: true,
+    },
+    { new: true }
+  ).populate('userId', 'name email');
+
+  if (!doctor) {
+    throw new ApiError(404, 'Doctor not found');
+  }
+
+  await Notification.create({
+    senderUserId: req.user?.id || null,
+    recipientUserId: doctor.userId?._id,
+    recipientRole: 'doctor',
+    category: 'SYSTEM',
+    title: 'Account restored',
+    message: 'Your doctor account suspension has been removed by admin. You can now continue using your account.',
+    severity: 'success',
+    metadata: { doctorId: doctor._id, accountStatus: 'active' },
+  });
+
+  await publishN8nEvent('doctor_unsuspended', {
+    doctorId: doctor._id,
+    userId: doctor.userId?._id,
+    email: doctor.userId?.email,
+    name: doctor.userId?.name,
+    unsuspendedBy: req.user?.id || null,
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Doctor unsuspended successfully',
+    data: doctor,
+  });
+});
+
 export const deleteDoctor = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
@@ -195,13 +285,32 @@ export const deleteDoctor = asyncHandler(async (req, res) => {
     );
   }
 
+  if (doctor.userId?._id) {
+    await Notification.create({
+      senderUserId: req.user?.id || null,
+      recipientUserId: doctor.userId._id,
+      recipientRole: 'doctor',
+      category: 'SYSTEM',
+      title: 'Account removed',
+      message: 'Your doctor account has been removed by admin. Please contact support if you believe this is a mistake.',
+      severity: 'error',
+      metadata: { doctorId: doctor._id, accountStatus: 'deleted' },
+    }).catch(() => null);
+  }
+
+  await publishN8nEvent('doctor_deleted', {
+    doctorId: doctor._id,
+    userId: doctor.userId?._id || null,
+    email: doctor.userId?.email || null,
+    name: doctor.userId?.name || null,
+    deletedBy: req.user?.id || null,
+  }).catch(() => null);
+
   await Promise.all([
     Appointment.deleteMany({ doctorId: id }),
     Review.deleteMany({ doctorId: id }),
     Patient.updateMany({ assignedDoctorId: id }, { $set: { assignedDoctorId: null } }),
-    Notification.deleteMany({
-      $or: [{ recipientUserId: doctor.userId?._id }, { senderUserId: doctor.userId?._id }],
-    }),
+    Notification.deleteMany({ senderUserId: doctor.userId?._id }),
   ]);
 
   await Doctor.findByIdAndDelete(id);

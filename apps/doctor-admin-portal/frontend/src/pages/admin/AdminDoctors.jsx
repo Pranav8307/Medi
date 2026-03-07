@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Users, Search, MoreVertical, X, RefreshCcw, Trash2 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Users, Search, MoreVertical, X, RefreshCcw, Trash2, Mail, BadgeCheck, Briefcase, IndianRupee } from 'lucide-react'
 import { adminAPI } from '../../services/api'
 import { toast } from '../../utils/toast'
 
 export default function AdminDoctors() {
+  const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [selectedDoctor, setSelectedDoctor] = useState(null)
@@ -50,6 +52,9 @@ export default function AdminDoctors() {
 
     try {
       setDeletingDoctorId(doctor._id)
+      console.log('Attempting to delete doctor with ID:', doctor._id)
+      console.log('Making API call to:', `/admin/doctors/${doctor._id}`)
+      
       await adminAPI.deleteDoctor(doctor._id)
       setItems((prev) => prev.filter((item) => item._id !== doctor._id))
       if (selectedDoctor?._id === doctor._id) {
@@ -57,10 +62,54 @@ export default function AdminDoctors() {
       }
       toast.success(`${name} removed`)
     } catch (err) {
-      toast.error(err?.response?.data?.message || err.message || 'Failed to remove doctor')
+      console.error('Delete doctor error:', err)
+      console.error('Error response:', err?.response)
+      console.error('Error status:', err?.response?.status)
+      console.error('Error data:', err?.response?.data)
+      
+      const errorMessage = err?.response?.data?.message || 
+                          err?.message || 
+                          `Failed to remove doctor. Status: ${err?.response?.status || 'Unknown'}`
+      toast.error(errorMessage)
     } finally {
       setDeletingDoctorId(null)
     }
+  }
+
+  const handleMonitorDoctor = (doctor) => {
+    const verificationStatus = String(doctor?.verificationStatus || '').toLowerCase()
+    const isSuspended = doctor?.accountStatus === 'suspended'
+    const monitoringStatus =
+      isSuspended
+        ? 'suspended'
+        : verificationStatus === 'verified'
+        ? 'active'
+        : verificationStatus === 'pending'
+          ? 'under_review'
+          : verificationStatus === 'rejected'
+            ? 'suspended'
+            : 'active'
+
+    navigate('/admin/monitoring', {
+      state: {
+        selectedDoctor: {
+          id: doctor._id,
+          name: doctor.userId?.name || 'Doctor',
+          specialization: doctor.specialization || 'General Physician',
+          status: monitoringStatus,
+          rating: Number(doctor.rating || 0),
+          totalAppointments: Number(doctor.totalAppointments || 0),
+          complaintsCount: Number(doctor.complaintsCount || 0),
+          warningStatus: doctor.lastWarningDate ? 'Issued' : 'None',
+          lastWarningDate: doctor.lastWarningDate || null,
+          email: doctor.userId?.email || '',
+          consultationFee: Number(doctor.consultationFee || 0),
+          experience: Number(doctor.experience || 0),
+          verificationStatus: doctor.verificationStatus || 'pending',
+          accountStatus: doctor.accountStatus || 'active',
+        },
+      },
+    })
   }
 
   return (
@@ -153,7 +202,7 @@ export default function AdminDoctors() {
                   View Profile
                 </button>
                 <button
-                  onClick={() => toast.info('Use Doctor Monitoring for live signals')}
+                  onClick={() => handleMonitorDoctor(d)}
                   className="px-4 py-2 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-200 font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                 >
                   Monitor
@@ -181,25 +230,84 @@ export default function AdminDoctors() {
       {selectedDoctor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => setSelectedDoctor(null)}>
           <div
-            className="bg-white dark:bg-slate-950 rounded-2xl p-6 max-w-md w-full shadow-xl border border-slate-200 dark:border-slate-800"
+            className="bg-white dark:bg-slate-950 rounded-2xl p-6 max-w-2xl w-full shadow-xl border border-slate-200 dark:border-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-start mb-6">
+            <div className="flex justify-between items-start mb-5">
               <h3 className="font-display font-bold text-xl text-slate-900 dark:text-white">Doctor Profile</h3>
-              <button onClick={() => setSelectedDoctor(null)} className="p-2 rounded-lg hover:bg-slate-100">
+              <button onClick={() => setSelectedDoctor(null)} className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/40">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-4">
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">Name:</span> {selectedDoctor.userId?.name || 'Doctor'}</p>
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">Email:</span> {selectedDoctor.userId?.email || '-'}</p>
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">Specialization:</span> {selectedDoctor.specialization}</p>
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">Experience:</span> {selectedDoctor.experience} years</p>
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">Fee:</span> Rs {selectedDoctor.consultationFee}</p>
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">License:</span> {selectedDoctor.licenseNumber}</p>
-              <p className="text-slate-800 dark:text-slate-100"><span className="text-slate-500 dark:text-slate-400">Status:</span> {selectedDoctor.verificationStatus}</p>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="w-16 h-16 rounded-full bg-primary-100 overflow-hidden flex items-center justify-center">
+                  {selectedDoctor.userId?.avatar ? (
+                    <img
+                      src={selectedDoctor.userId.avatar}
+                      alt={selectedDoctor.userId?.name || 'Doctor'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Users className="w-8 h-8 text-primary-600" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="font-semibold text-lg text-slate-900 dark:text-slate-100 truncate">{selectedDoctor.userId?.name || 'Doctor'}</p>
+                  <p className="text-sm text-primary-700 dark:text-primary-300 truncate">{selectedDoctor.specialization || 'General Physician'}</p>
+                  <span className={`mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
+                    selectedDoctor.verificationStatus === 'verified'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : selectedDoctor.verificationStatus === 'pending'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-red-100 text-red-700'
+                  }`}>
+                    <BadgeCheck className="w-3.5 h-3.5" />
+                    {(selectedDoctor.verificationStatus || 'pending').charAt(0).toUpperCase() + (selectedDoctor.verificationStatus || 'pending').slice(1)}
+                  </span>
+                </div>
+              </div>
             </div>
-            <div className="mt-6 flex justify-end">
+
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Email</p>
+                <p className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100 break-all inline-flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-slate-400" />
+                  {selectedDoctor.userId?.email || '-'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">License Number</p>
+                <p className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{selectedDoctor.licenseNumber || '-'}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Experience</p>
+                <p className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100 inline-flex items-center gap-2">
+                  <Briefcase className="w-4 h-4 text-slate-400" />
+                  {Number(selectedDoctor.experience || 0)} years
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Consultation Fee</p>
+                <p className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100 inline-flex items-center gap-2">
+                  <IndianRupee className="w-4 h-4 text-slate-400" />
+                  {Number(selectedDoctor.consultationFee || 0)}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                onClick={() => {
+                  handleMonitorDoctor(selectedDoctor)
+                  setSelectedDoctor(null)
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+              >
+                Monitor
+              </button>
               <button
                 onClick={() => handleDeleteDoctor(selectedDoctor)}
                 disabled={deletingDoctorId === selectedDoctor._id}

@@ -230,7 +230,7 @@ export default function AdminOverview() {
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid gap-6">
         <div className="bg-white/80 dark:bg-slate-900/40 rounded-2xl shadow-card border border-slate-100 dark:border-slate-800 p-6">
           <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white mb-4">
             Quick Actions
@@ -244,18 +244,6 @@ export default function AdminOverview() {
               <p className="font-semibold text-slate-900">Manage Doctors</p>
               <p className="text-sm text-slate-600">Edit, verify, and monitor doctor performance</p>
             </Link>
-          </div>
-        </div>
-
-        <div className="bg-white/80 dark:bg-slate-900/40 rounded-2xl shadow-card border border-slate-100 dark:border-slate-800 p-6">
-          <h3 className="font-display font-bold text-lg text-slate-900 dark:text-white mb-2">
-            Hackathon Demo Tip
-          </h3>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Next we’ll add “Demo Mode” to simulate incoming alerts and make live demos dramatic (without touching the backend).
-          </p>
-          <div className="mt-5 text-xs text-slate-500 dark:text-slate-400">
-            Upcoming: emergency banner, predictive risk labels, and AI insight feed for the admin panel.
           </div>
         </div>
       </div>

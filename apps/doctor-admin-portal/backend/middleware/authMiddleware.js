@@ -20,9 +20,13 @@ export const verifyToken = (req, res, next) => {
 
 export const verifyAdmin = (req, res, next) => {
   verifyToken(req, res, () => {
+    console.log('verifyAdmin - User role:', req.user?.role);
+    console.log('verifyAdmin - Full user:', req.user);
     if (req.user.role !== 'admin') {
+      console.log('Access denied - not admin role');
       return res.status(403).json({ message: 'Admin access required' });
     }
+    console.log('Admin access granted');
     next();
   });
 };
@@ -39,9 +43,13 @@ export const verifyDoctor = (req, res, next) => {
     }
 
     try {
-      const doctor = await Doctor.findById(doctorId).select('verificationStatus');
+      const doctor = await Doctor.findById(doctorId).select('verificationStatus accountStatus suspendedReason');
       if (!doctor) {
         return res.status(403).json({ message: 'Doctor profile not found' });
+      }
+
+      if (doctor.accountStatus === 'suspended') {
+        return res.status(403).json({ message: doctor.suspendedReason || 'Doctor account is suspended by admin' });
       }
 
       if (doctor.verificationStatus !== 'verified') {

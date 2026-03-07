@@ -31,13 +31,32 @@ apiClient.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  console.log('API Request:', {
+    method: config.method?.toUpperCase(),
+    url: `${config.baseURL}${config.url}`,
+    headers: config.headers,
+  });
   return config;
 });
 
 // Handle responses
 apiClient.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    console.log('API Response:', {
+      status: response.status,
+      url: response.config.url,
+      data: response.data
+    });
+    return response.data;
+  },
   async (error) => {
+    console.error('API Error:', {
+      status: error.response?.status,
+      url: error.config?.url,
+      data: error.response?.data,
+      message: error.message
+    });
+
     const requestConfig = error?.config || {};
     const shouldRetryWithFallback =
       !configuredApiBaseUrl &&
@@ -46,6 +65,7 @@ apiClient.interceptors.response.use(
       requestConfig.baseURL === fallbackApiBases[0];
 
     if (shouldRetryWithFallback) {
+      console.log('Retrying with fallback API base:', fallbackApiBases[1]);
       requestConfig.__retryWithFallback = true;
       requestConfig.baseURL = fallbackApiBases[1];
       activeApiBaseUrl = fallbackApiBases[1];
@@ -90,6 +110,8 @@ export const adminAPI = {
   getDoctorById: (id) => apiClient.get(`/admin/doctors/${id}`),
   verifyDoctor: (id) => apiClient.put(`/admin/doctors/${id}/verify`),
   rejectDoctor: (id, data) => apiClient.put(`/admin/doctors/${id}/reject`, data),
+  suspendDoctor: (id, data) => apiClient.patch(`/admin/doctors/${id}/suspend`, data),
+  unsuspendDoctor: (id) => apiClient.patch(`/admin/doctors/${id}/unsuspend`),
   deleteDoctor: (id) => apiClient.delete(`/admin/doctors/${id}`),
   
   // Patient Management
@@ -144,6 +166,10 @@ export const adminAPI = {
 
   // Messages / Notifications
   sendDoctorMessage: (data) => apiClient.post('/notifications/admin/send-doctor', data),
+  replyNotification: (id, data) => apiClient.post(`/notifications/${id}/reply`, data),
+  getUnreadCount: () => apiClient.get('/notifications/me/unread-count'),
+  getNotifications: (params) => apiClient.get('/notifications/me', { params }),
+  markNotificationRead: (id) => apiClient.patch(`/notifications/${id}/read`),
 };
 
 // ============================================
@@ -197,7 +223,10 @@ export const doctorAPI = {
   getDoctorReviews: (params) => apiClient.get('/doctor/reviews', { params }),
 
   // Notifications (messages)
+  sendAdminMessage: (data) => apiClient.post('/notifications/doctor/send-admin', data),
+  replyNotification: (id, data) => apiClient.post(`/notifications/${id}/reply`, data),
   getNotifications: (params) => apiClient.get('/notifications/me', { params }),
+  getUnreadCount: () => apiClient.get('/notifications/me/unread-count'),
   markNotificationRead: (id) => apiClient.patch(`/notifications/${id}/read`),
 };
 

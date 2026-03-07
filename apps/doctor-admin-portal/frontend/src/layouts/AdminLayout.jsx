@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, NavLink, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, Users, FileCheck, Calendar, MessageSquare, BarChart3, Settings, Menu, X, Activity, ChevronsLeft, ChevronsRight,
@@ -6,6 +6,8 @@ import {
 import AppFooter from '../components/AppFooter'
 import TopBar from '../components/TopBar'
 import { motion } from 'framer-motion'
+import { useNotifications } from '../hooks/useNotifications'
+import { adminAPI } from '../services/api'
 
 const navItems = [
   { to: 'dashboard', icon: LayoutDashboard, label: 'Overview' },
@@ -23,6 +25,10 @@ export default function AdminLayout() {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('adminSidebar') === 'collapsed')
+  const [pendingVerificationCount, setPendingVerificationCount] = useState(0)
+  
+  // Get unread notifications count
+  const { unreadCount } = useNotifications()
 
   const toggleCollapsed = () => {
     setCollapsed((v) => {
@@ -31,6 +37,34 @@ export default function AdminLayout() {
       return next
     })
   }
+
+  useEffect(() => {
+    let active = true
+    const loadPendingCount = async () => {
+      try {
+        const res = await adminAPI.getAllDoctors({ page: 1, limit: 1, status: 'pending' })
+        if (!active) return
+        setPendingVerificationCount(Number(res?.pagination?.total || 0))
+      } catch {
+        if (!active) return
+        setPendingVerificationCount(0)
+      }
+    }
+
+    loadPendingCount()
+    const interval = setInterval(loadPendingCount, 10000)
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [])
+
+  const getNavBadgeCount = (to) => {
+    if (to === 'messages') return unreadCount
+    if (to === 'verification') return pendingVerificationCount
+    return 0
+  }
+
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
       <aside className={`${collapsed ? 'w-[76px]' : 'w-64'} bg-white/80 dark:bg-slate-950/60 backdrop-blur-md border-r border-slate-200 dark:border-slate-800 flex flex-col fixed h-full shadow-soft z-40 transition-all duration-300 lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
@@ -51,24 +85,36 @@ export default function AdminLayout() {
             {!collapsed && <span>Collapse</span>}
           </button>
         </div>
-        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-          {navItems.map(({ to, icon: Icon, label }) => (
+        <nav className={`flex-1 ${collapsed ? 'p-3' : 'p-4'} space-y-1 overflow-y-auto overflow-x-hidden`}>
+          {navItems.map(({ to, icon: Icon, label }) => {
+            const badgeCount = getNavBadgeCount(to)
+            return (
             <NavLink
               key={to}
               to={`/admin/${to}`}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 relative ${
-                  isActive
-                    ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-800 dark:text-slate-100 font-semibold shadow-soft border-l-4 border-slate-700'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/40 hover:text-slate-800 dark:hover:text-slate-100'
-                }`
-              }
+              className={({ isActive }) => {
+                const collapsedBase = 'flex items-center justify-center w-11 h-11 mx-auto rounded-xl transition-all duration-200 relative'
+                const expandedBase = 'flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 relative'
+                const activeStyles = collapsed
+                  ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-800 dark:text-slate-100 font-semibold shadow-soft'
+                  : 'bg-slate-100 dark:bg-slate-800/40 text-slate-800 dark:text-slate-100 font-semibold shadow-soft border-l-4 border-slate-700'
+                const idleStyles = 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/40 hover:text-slate-800 dark:hover:text-slate-100'
+                return `${collapsed ? collapsedBase : expandedBase} ${isActive ? activeStyles : idleStyles}`
+              }}
               title={collapsed ? label : undefined}
             >
-              <Icon className="w-5 h-5" />
+              <span className="relative inline-flex">
+                <Icon className="w-5 h-5" />
+                {badgeCount > 0 && (
+                  <span className="absolute -top-2 -right-2 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center leading-none border border-white dark:border-slate-900">
+                    {badgeCount > 99 ? '99+' : badgeCount}
+                  </span>
+                )}
+              </span>
               {!collapsed && label}
             </NavLink>
-          ))}
+            )
+          })}
         </nav>
         <div className="p-4 border-t border-slate-100 dark:border-slate-800 relative">
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden absolute top-2 right-2 p-2 rounded-lg hover:bg-slate-200">
@@ -78,10 +124,12 @@ export default function AdminLayout() {
             <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800/60 flex items-center justify-center overflow-hidden">
               <span className="text-slate-600 dark:text-slate-200 font-bold">A</span>
             </div>
-            <div>
-              <p className="font-medium text-slate-800 dark:text-slate-100 text-sm">Admin User</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Super Admin</p>
-            </div>
+            {!collapsed && (
+              <div>
+                <p className="font-medium text-slate-800 dark:text-slate-100 text-sm">Admin User</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Super Admin</p>
+              </div>
+            )}
           </div>
         </div>
       </aside>

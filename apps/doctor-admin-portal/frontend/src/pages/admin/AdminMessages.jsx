@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Send, Users } from 'lucide-react'
+import { Inbox, Reply, Send, Users } from 'lucide-react'
 import { adminAPI } from '../../services/api'
 import { toast } from '../../utils/toast'
 
@@ -11,6 +11,11 @@ export default function AdminMessages() {
   const [message, setMessage] = useState('')
   const [severity, setSeverity] = useState('info')
   const [sending, setSending] = useState(false)
+  const [inboxLoading, setInboxLoading] = useState(true)
+  const [inboxItems, setInboxItems] = useState([])
+  const [activeTab, setActiveTab] = useState('inbox')
+  const [replyingId, setReplyingId] = useState('')
+  const [replyText, setReplyText] = useState('')
 
   const selectedDoctor = useMemo(() => doctors.find((d) => d._id === doctorId), [doctors, doctorId])
 
@@ -34,6 +39,23 @@ export default function AdminMessages() {
     }
   }, [])
 
+  const loadInbox = async () => {
+    try {
+      setInboxLoading(true)
+      const res = await adminAPI.getNotifications({ page: 1, limit: 100 })
+      const messages = (res.data || []).filter((n) => n.category === 'MESSAGE' || n.category === 'SYSTEM' || n.category === 'VERIFICATION')
+      setInboxItems(messages)
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to load inbox')
+    } finally {
+      setInboxLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadInbox()
+  }, [])
+
   const onSend = async (e) => {
     e.preventDefault()
     if (!doctorId) return toast.error('Select a doctor')
@@ -48,10 +70,37 @@ export default function AdminMessages() {
       })
       toast.success('Message sent')
       setMessage('')
+      loadInbox()
+      window.dispatchEvent(new Event('notifications:refresh'))
     } catch (err) {
       toast.error(err?.response?.data?.message || err.message || 'Failed to send message')
     } finally {
       setSending(false)
+    }
+  }
+
+  const markRead = async (id) => {
+    try {
+      await adminAPI.markNotificationRead(id)
+      setInboxItems((prev) => prev.map((n) => (n._id === id ? { ...n, readAt: new Date().toISOString() } : n)))
+      window.dispatchEvent(new Event('notifications:refresh'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to mark read')
+    }
+  }
+
+  const sendReply = async (notificationId) => {
+    if (!replyText.trim()) return toast.error('Reply cannot be empty')
+    try {
+      setReplyingId(notificationId)
+      await adminAPI.replyNotification(notificationId, { message: replyText.trim(), severity: 'info' })
+      toast.success('Reply sent')
+      setReplyText('')
+      setReplyingId('')
+      loadInbox()
+      window.dispatchEvent(new Event('notifications:refresh'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to send reply')
     }
   }
 
@@ -62,9 +111,89 @@ export default function AdminMessages() {
           Messages
         </h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-          Send a direct in-app message to any registered doctor.
+          Two-way communication with doctors. Send messages and respond to doctor replies.
         </p>
       </div>
+
+      <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
+        {[
+          { id: 'inbox', label: 'Inbox' },
+          { id: 'compose', label: 'Compose' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-4 py-2 text-sm font-semibold rounded-t-xl border-b-2 transition-colors ${
+              activeTab === tab.id
+                ? 'border-slate-900 text-slate-900 dark:border-slate-100 dark:text-white'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'inbox' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/40 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="font-semibold text-slate-900 dark:text-white">Incoming Messages</p>
+            <button onClick={loadInbox} className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">Refresh</button>
+          </div>
+
+          {inboxLoading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800/40 animate-pulse" />
+              ))}
+            </div>
+          ) : inboxItems.length === 0 ? (
+            <div className="text-center py-8 text-slate-500">
+              <Inbox className="w-8 h-8 mx-auto mb-2" />
+              No messages in inbox
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {inboxItems.map((n) => (
+                <div key={n._id} className={`rounded-xl border p-4 ${n.readAt ? 'border-slate-200 bg-white' : 'border-primary-200 bg-primary-50/50'}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{n.title}</p>
+                      <p className="mt-1 text-sm text-slate-700">{n.message}</p>
+                      <p className="mt-2 text-xs text-slate-500">
+                        From: {n.senderUserId?.name || 'System'} • {new Date(n.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                    {!n.readAt && (
+                      <button onClick={() => markRead(n._id)} className="px-3 py-1.5 text-xs rounded-lg bg-emerald-100 text-emerald-700">Mark read</button>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      value={replyingId === n._id ? replyText : ''}
+                      onChange={(e) => {
+                        setReplyingId(n._id)
+                        setReplyText(e.target.value)
+                      }}
+                      placeholder="Reply to this message..."
+                      className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm outline-none"
+                    />
+                    <button
+                      onClick={() => sendReply(n._id)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+                    >
+                      <Reply className="w-4 h-4" /> Reply
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'compose' && (
 
       <div className="grid lg:grid-cols-5 gap-6">
         <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/40 p-6">
@@ -160,6 +289,7 @@ export default function AdminMessages() {
           </button>
         </form>
       </div>
+      )}
     </div>
   )
 }
