@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -316,6 +315,19 @@ export default function AppointmentsScreen({ route }) {
 
   return (
     <ScreenLayout title="Appointments" subtitle="Book, manage, reschedule and cancel consultations" scroll={false}>
+      <ScrollView
+        style={styles.mainScroll}
+        contentContainerStyle={styles.mainScrollContent}
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadAppointments(true)}
+            tintColor={colors.primary}
+          />
+        }
+      >
       <StaggerFadeIn index={0}>
       <View style={styles.statsRow}>
         <GlassCard style={styles.statCard}><Text style={styles.statLabel}>Total</Text><Text style={styles.statValue}>{stats.total}</Text></GlassCard>
@@ -435,13 +447,16 @@ export default function AppointmentsScreen({ route }) {
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+        <View style={styles.listContainer}>
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+        </View>
       ) : (
-        <FlatList
-          data={appointments}
-          keyExtractor={(item) => String(item.id || item._id)}
-          renderItem={({ item, index }) => (
-            <StaggerFadeIn index={index + 2}>
+        <View style={styles.listContent}>
+          {appointments.length === 0 ? (
+            <Text style={styles.empty}>No appointments yet.</Text>
+          ) : (
+            appointments.map((item, index) => (
+            <StaggerFadeIn key={String(item.id || item._id)} index={index + 2}>
               <AppointmentItem
                 item={item}
                 onReschedule={handleReschedule}
@@ -450,12 +465,11 @@ export default function AppointmentsScreen({ route }) {
                 styles={styles}
               />
             </StaggerFadeIn>
+            ))
           )}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadAppointments(true)} tintColor={colors.primary} />}
-          contentContainerStyle={{ paddingBottom: 20 }}
-          ListEmptyComponent={<Text style={styles.empty}>No appointments yet.</Text>}
-        />
+        </View>
       )}
+      </ScrollView>
     </ScreenLayout>
   );
 }
@@ -669,5 +683,17 @@ const createStyles = (colors) => StyleSheet.create({
     textAlign: 'center',
     color: colors.subtext,
     marginTop: 20,
+  },
+  listContainer: {
+    minHeight: 120,
+  },
+  mainScroll: {
+    flex: 1,
+  },
+  mainScrollContent: {
+    paddingBottom: 20,
+  },
+  listContent: {
+    paddingBottom: 8,
   },
 });
