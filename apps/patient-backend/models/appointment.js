@@ -31,6 +31,37 @@ const appointmentSchema = new mongoose.Schema({
         enum: ['Video Call', 'Audio Call', 'In-Person'],
         default: 'Video Call'
     },
+    videoProvider: {
+        type: String,
+        enum: ['google-meet', 'none'],
+        default: 'none',
+    },
+    videoJoinUrl: {
+        type: String,
+        default: '',
+    },
+    videoCalendarUrl: {
+        type: String,
+        default: '',
+    },
+    videoSessionStatus: {
+        type: String,
+        enum: ['scheduled', 'active', 'ended', 'cancelled'],
+        default: 'scheduled',
+    },
+    videoStartedAt: {
+        type: Date,
+        default: null,
+    },
+    videoEndedAt: {
+        type: Date,
+        default: null,
+    },
+    videoStartedByRole: {
+        type: String,
+        enum: ['patient', 'doctor', 'admin', 'system', ''],
+        default: '',
+    },
     status: {
         type: String,
         enum: ['upcoming', 'completed', 'cancelled'],

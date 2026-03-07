@@ -27,7 +27,13 @@ const schemas = {
         consultationFee: Joi.number().min(0),
         patientEmail: Joi.string().email(),
         patientPhone: Joi.string(),
-        patientAge: Joi.number().min(0).max(150)
+        patientAge: Joi.number().min(0).max(150),
+        videoJoinUrl: Joi.string().uri().allow(''),
+        videoCalendarUrl: Joi.string().uri().allow(''),
+        videoSessionStatus: Joi.string().valid('scheduled', 'active', 'ended', 'cancelled'),
+        videoStartedAt: Joi.date().iso(),
+        videoEndedAt: Joi.date().iso(),
+        videoStartedByRole: Joi.string().valid('patient', 'doctor', 'admin', 'system', '')
     }),
 
     appointmentUpdate: Joi.object({
@@ -43,7 +49,13 @@ const schemas = {
         patientEmail: Joi.string().email(),
         patientPhone: Joi.string(),
         patientAge: Joi.number().min(0).max(150),
-        cancellationReason: Joi.string().allow('')
+        cancellationReason: Joi.string().allow(''),
+        videoJoinUrl: Joi.string().uri().allow(''),
+        videoCalendarUrl: Joi.string().uri().allow(''),
+        videoSessionStatus: Joi.string().valid('scheduled', 'active', 'ended', 'cancelled'),
+        videoStartedAt: Joi.date().iso(),
+        videoEndedAt: Joi.date().iso(),
+        videoStartedByRole: Joi.string().valid('patient', 'doctor', 'admin', 'system', '')
     }).min(1),
 
     // Prescription validation

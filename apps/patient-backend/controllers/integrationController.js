@@ -99,6 +99,69 @@ async function syncExternalAppointmentStatus(req, res) {
       updates.timeSlot = normalizeText(req.body.timeSlot);
     }
 
+    if (req.body?.videoProvider !== undefined) {
+      const provider = normalizeText(req.body.videoProvider).toLowerCase();
+      if (provider && !['google-meet', 'none'].includes(provider)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid videoProvider. Allowed values: google-meet, none',
+        });
+      }
+      updates.videoProvider = provider || 'none';
+    }
+
+    if (req.body?.videoJoinUrl !== undefined) {
+      updates.videoJoinUrl = normalizeText(req.body.videoJoinUrl);
+    }
+
+    if (req.body?.videoCalendarUrl !== undefined) {
+      updates.videoCalendarUrl = normalizeText(req.body.videoCalendarUrl);
+    }
+
+    if (req.body?.videoSessionStatus !== undefined) {
+      const sessionStatus = normalizeText(req.body.videoSessionStatus).toLowerCase();
+      if (sessionStatus && !['scheduled', 'active', 'ended', 'cancelled'].includes(sessionStatus)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid videoSessionStatus. Allowed values: scheduled, active, ended, cancelled',
+        });
+      }
+      updates.videoSessionStatus = sessionStatus || 'scheduled';
+    }
+
+    if (req.body?.videoStartedAt !== undefined) {
+      const parsed = new Date(req.body.videoStartedAt);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'videoStartedAt must be a valid ISO date',
+        });
+      }
+      updates.videoStartedAt = parsed;
+    }
+
+    if (req.body?.videoEndedAt !== undefined) {
+      const parsed = new Date(req.body.videoEndedAt);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'videoEndedAt must be a valid ISO date',
+        });
+      }
+      updates.videoEndedAt = parsed;
+    }
+
+    if (req.body?.videoStartedByRole !== undefined) {
+      const startedByRole = normalizeText(req.body.videoStartedByRole).toLowerCase();
+      if (startedByRole && !['patient', 'doctor', 'admin', 'system'].includes(startedByRole)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid videoStartedByRole',
+        });
+      }
+      updates.videoStartedByRole = startedByRole;
+    }
+
     if (Object.keys(updates).length > 0) {
       appointment.set(updates);
       await appointment.save();

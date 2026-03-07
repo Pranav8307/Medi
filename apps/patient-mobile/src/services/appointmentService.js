@@ -26,3 +26,14 @@ export function deleteAppointment(token, id) {
     token,
   });
 }
+
+export function listVideoAppointments(token) {
+  return request('/appointments/video', { token });
+}
+
+export function startVideoConsultation(token, id) {
+  return request(`/appointments/${id}/video/start`, {
+    method: 'POST',
+    token,
+  });
+}

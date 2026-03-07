@@ -7,7 +7,9 @@ const {
     getAppointment,
     createAppointment,
     updateAppointment,
-    deleteAppointment
+    deleteAppointment,
+    getVideoAppointments,
+    startVideoSession,
 } = require('../controllers/appointmentController');
 
 // All routes require authentication
@@ -18,6 +20,10 @@ router.get('/', getAppointments);
 
 // Create appointment (legacy endpoint used by some UIs)
 router.post('/create-appointment', validate('appointment'), createAppointment);
+
+// Video consultation views/actions
+router.get('/video', getVideoAppointments);
+router.post('/:id/video/start', startVideoSession);
 
 // Get single appointment (with permission check)
 router.get('/:id', getAppointment);

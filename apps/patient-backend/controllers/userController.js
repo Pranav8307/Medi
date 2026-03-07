@@ -1,5 +1,35 @@
 const User = require('../models/user');
 const bcrypt = require('bcryptjs');
+const axios = require('axios');
+
+function normalizeBaseUrl(value) {
+    return String(value || '').trim().replace(/\/$/, '');
+}
+
+function toApiBase(value) {
+    const normalized = normalizeBaseUrl(value);
+    if (!normalized) return '';
+    return normalized.endsWith('/api') ? normalized : `${normalized}/api`;
+}
+
+function unique(values) {
+    const seen = new Set();
+    return values.filter((item) => {
+        const key = normalizeBaseUrl(item);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
+
+function resolveDoctorPortalApiBases() {
+    return unique([
+        toApiBase(process.env.DOCTOR_PORTAL_API_BASE_URL),
+        toApiBase(process.env.DOCTOR_PORTAL_SYNC_BASE_URL),
+        'http://localhost:5001/api',
+        'http://localhost:5000/api',
+    ]);
+}
 
 // Get user profile
 exports.getProfile = async (req, res) => {
@@ -127,11 +157,49 @@ exports.deleteUser = async (req, res) => {
 // Get active doctors (authenticated users)
 exports.getDoctors = async (req, res) => {
     try {
+        const doctorPortalBases = resolveDoctorPortalApiBases();
+
+        for (const base of doctorPortalBases) {
+            try {
+                const response = await axios.get(`${base}/public/doctors`, { timeout: 3000 });
+                const data = Array.isArray(response?.data?.data) ? response.data.data : [];
+
+                if (data.length > 0) {
+                    const doctors = data.map((item) => ({
+                        _id: item._id || item.id,
+                        id: item.id || item._id,
+                        name: item.name || 'Doctor',
+                        specialization: item.specialization || 'General Physician',
+                        profileImage: item.avatar || item.image || null,
+                        consultationFee: Number(item.consultationFee || 0),
+                        availableSlots: Array.isArray(item.availableSlots) ? item.availableSlots : [],
+                        workingDays: Array.isArray(item.workingDays) ? item.workingDays : [],
+                        source: 'doctor-portal',
+                    }));
+
+                    return res.json(doctors);
+                }
+            } catch (error) {
+                // try next base
+            }
+        }
+
         const doctors = await User.find({ role: 'doctor', active: true })
             .select('name specialization profileImage')
             .sort({ name: 1 });
 
-        res.json(doctors);
+        const normalized = doctors.map((item) => ({
+            _id: item._id,
+            id: item._id,
+            name: item.name,
+            specialization: item.specialization || 'General Physician',
+            profileImage: item.profileImage || null,
+            availableSlots: [],
+            workingDays: [],
+            source: 'patient-backend',
+        }));
+
+        res.json(normalized);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

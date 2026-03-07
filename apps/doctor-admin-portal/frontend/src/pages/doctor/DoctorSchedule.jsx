@@ -1,17 +1,51 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Calendar, Clock, Settings, Send } from 'lucide-react'
+import { Calendar, Clock, Settings } from 'lucide-react'
 import { doctorAPI } from '../../services/api'
 import { toast } from '../../utils/toast'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
+function toMinutes(value) {
+  const [h, m] = String(value || '').split(':').map(Number)
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return -1
+  return h * 60 + m
+}
+
+function format12Hour(totalMinutes) {
+  const hours24 = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  const period = hours24 >= 12 ? 'PM' : 'AM'
+  const h12 = hours24 % 12 === 0 ? 12 : hours24 % 12
+  return `${String(h12).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${period}`
+}
+
+function generateHalfHourSlotsWithBreak(startTime, endTime, breakStart, breakEnd) {
+  const start = toMinutes(startTime)
+  const end = toMinutes(endTime)
+  const pauseStart = toMinutes(breakStart)
+  const pauseEnd = toMinutes(breakEnd)
+  if (start < 0 || end < 0 || end <= start) return []
+
+  const hasBreak = pauseStart >= 0 && pauseEnd >= 0 && pauseEnd > pauseStart
+  const slots = []
+
+  for (let value = start; value <= end; value += 30) {
+    if (hasBreak && value >= pauseStart && value < pauseEnd) continue
+    slots.push(format12Hour(value))
+  }
+
+  return slots
+}
+
 export default function DoctorSchedule() {
-  const [selectedDay, setSelectedDay] = useState('Monday')
   const [workingDays, setWorkingDays] = useState([])
   const [availableSlots, setAvailableSlots] = useState([])
   const [maxAppointments, setMaxAppointments] = useState(20)
   const [status, setStatus] = useState('auto')
-  const [note, setNote] = useState('')
+  const [rangeStart, setRangeStart] = useState('09:00')
+  const [rangeEnd, setRangeEnd] = useState('18:00')
+  const [breakStart, setBreakStart] = useState('')
+  const [breakEnd, setBreakEnd] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
@@ -27,7 +61,6 @@ export default function DoctorSchedule() {
         setAvailableSlots(data.availableSlots || [])
         setMaxAppointments(data.maxAppointmentsPerDay || 20)
         setStatus(data.scheduleStatus || 'auto')
-        setNote(data.scheduleNotes || '')
       } catch (err) {
         toast.error(err?.response?.data?.message || err.message || 'Failed to load schedule')
       } finally {
@@ -50,8 +83,8 @@ export default function DoctorSchedule() {
     () =>
       availableSlots.length
         ? availableSlots
-        : ['09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '02:00 PM', '04:00 PM'],
-    [availableSlots]
+        : generateHalfHourSlotsWithBreak(rangeStart, rangeEnd, breakStart, breakEnd),
+    [availableSlots, rangeStart, rangeEnd, breakStart, breakEnd]
   )
 
   const toggleSlot = (slot) => {
@@ -60,7 +93,17 @@ export default function DoctorSchedule() {
     )
   }
 
-  const save = async (requestAdminApproval) => {
+  const applyThirtyMinuteRange = () => {
+    const generated = generateHalfHourSlotsWithBreak(rangeStart, rangeEnd, breakStart, breakEnd)
+    if (!generated.length) {
+      toast.error('Please choose a valid start/end range for 30-minute slots')
+      return
+    }
+    setAvailableSlots(generated)
+    toast.success(`Generated ${generated.length} slots with 30-minute gap`)
+  }
+
+  const save = async () => {
     try {
       setSaving(true)
       const payload = {
@@ -68,13 +111,11 @@ export default function DoctorSchedule() {
         availableSlots,
         isAvailable: true,
         maxAppointmentsPerDay: maxAppointments,
-        requestAdminApproval: !!requestAdminApproval,
-        note: requestAdminApproval ? note : '',
       }
       const res = await doctorAPI.updateSchedule(payload)
       const data = res.data || {}
       setStatus(data.scheduleStatus || status)
-      toast.success(requestAdminApproval ? 'Schedule sent to admin' : 'Schedule saved')
+      toast.success('Schedule saved')
     } catch (err) {
       toast.error(err?.response?.data?.message || err.message || 'Failed to update schedule')
     } finally {
@@ -83,16 +124,10 @@ export default function DoctorSchedule() {
   }
 
   const statusPill = useMemo(() => {
-    switch (status) {
-      case 'approved':
-        return { label: 'Approved', className: 'bg-emerald-100 text-emerald-700' }
-      case 'pending_approval':
-        return { label: 'Pending admin approval', className: 'bg-amber-100 text-amber-700' }
-      case 'rejected':
-        return { label: 'Rejected', className: 'bg-red-100 text-red-700' }
-      default:
-        return { label: 'Auto', className: 'bg-slate-100 text-slate-700' }
+    if (status === 'approved') {
+      return { label: 'Saved', className: 'bg-emerald-100 text-emerald-700' }
     }
+    return { label: 'Editable', className: 'bg-slate-100 text-slate-700' }
   }, [status])
 
   return (
@@ -101,7 +136,7 @@ export default function DoctorSchedule() {
         <div>
           <h2 className="font-display font-bold text-2xl text-slate-800 dark:text-white">Schedule</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            Configure your working days, slots, and capacity. You can also submit changes for admin approval.
+            Configure your working days, slots, and capacity. Changes save directly.
           </p>
         </div>
         <span className={`px-3 py-1 rounded-full text-xs font-semibold ${statusPill.className}`}>
@@ -120,10 +155,7 @@ export default function DoctorSchedule() {
               <button
                 key={day}
                 type="button"
-                onClick={() => {
-                  setSelectedDay(day)
-                  toggleDay(day)
-                }}
+                onClick={() => toggleDay(day)}
                 className={`px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
                   workingDays.includes(day)
                     ? 'bg-primary-50 text-primary-700 border border-primary-100'
@@ -137,7 +169,7 @@ export default function DoctorSchedule() {
 
           <div className="mt-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl p-4 text-xs text-slate-500 dark:text-slate-400">
             <p>
-              Patients will only be able to book on selected days and within the active time slots below.
+              Patients can book only on selected days and enabled time slots.
             </p>
           </div>
         </div>
@@ -164,35 +196,20 @@ export default function DoctorSchedule() {
 
           <div className="bg-white/80 dark:bg-slate-900/40 rounded-2xl p-6 shadow-card border border-slate-100 dark:border-slate-800 space-y-3">
             <h3 className="font-display font-bold text-lg text-slate-800 dark:text-white mb-1 flex items-center gap-2">
-              <Send className="w-5 h-5" />
-              Submit to admin
+              <Clock className="w-5 h-5" />
+              Save schedule
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Add an optional note when asking the admin team to review and approve your new schedule.
+              No admin approval required. Your schedule updates apply after saving.
             </p>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={3}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-xs text-slate-900 dark:text-white outline-none resize-none"
-              placeholder="e.g. Increasing evening slots for follow-up patients."
-            />
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                disabled={saving}
-                onClick={() => save(false)}
+                disabled={saving || loading}
+                onClick={save}
                 className="flex-1 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 transition-colors"
               >
-                {saving ? 'Saving…' : 'Save'}
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => save(true)}
-                className="flex-1 px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-semibold hover:bg-primary-700 disabled:opacity-60 transition-colors"
-              >
-                {saving ? 'Sending…' : 'Save & send to admin'}
+                {saving ? 'Saving...' : 'Save'}
               </button>
             </div>
           </div>
@@ -204,8 +221,85 @@ export default function DoctorSchedule() {
           Edit time slots
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-          Slots apply to all selected working days. Toggle the slots you want to accept bookings for.
+          Configure shift hours and optional break, then generate 30-minute slots.
         </p>
+        <div className="grid sm:grid-cols-3 gap-3 mb-3">
+          <input
+            type="time"
+            step="1800"
+            value={rangeStart}
+            onChange={(e) => setRangeStart(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
+          />
+          <input
+            type="time"
+            step="1800"
+            value={rangeEnd}
+            onChange={(e) => setRangeEnd(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
+          />
+          <button
+            type="button"
+            onClick={applyThirtyMinuteRange}
+            className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-semibold hover:bg-primary-700 transition-colors"
+          >
+            Generate 30-min slots
+          </button>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3 mb-4">
+          <input
+            type="time"
+            step="1800"
+            value={breakStart}
+            onChange={(e) => setBreakStart(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
+            title="Break start (optional)"
+          />
+          <input
+            type="time"
+            step="1800"
+            value={breakEnd}
+            onChange={(e) => setBreakEnd(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
+            title="Break end (optional)"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2 mb-4">
+          <button
+            type="button"
+            onClick={() => {
+              setRangeStart('09:00')
+              setRangeEnd('18:00')
+              setBreakStart('13:00')
+              setBreakEnd('14:00')
+            }}
+            className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium hover:bg-slate-200"
+          >
+            Day + lunch break
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRangeStart('18:00')
+              setRangeEnd('23:30')
+              setBreakStart('')
+              setBreakEnd('')
+            }}
+            className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium hover:bg-slate-200"
+          >
+            Evening/Night
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBreakStart('')
+              setBreakEnd('')
+            }}
+            className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium hover:bg-slate-200"
+          >
+            Clear break
+          </button>
+        </div>
         <div className="flex flex-wrap gap-2">
           {allSlots.map((slot) => (
             <button

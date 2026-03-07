@@ -6,7 +6,6 @@ import HealthRecord from '../models/HealthRecord.js';
 import Alert from '../models/Alert.js';
 import mongoose from 'mongoose';
 import { asyncHandler, ApiError } from '../utils/errors.js';
-import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import {
   syncAppointmentStatusToPatientBackend,
@@ -103,6 +102,17 @@ function normalizeDoctorLocation(location) {
   }
 
   return normalized;
+}
+
+function isVideoJoinWindowOpen(appointmentDate) {
+  const date = new Date(appointmentDate);
+  if (Number.isNaN(date.getTime())) return false;
+
+  const now = Date.now();
+  const startsAt = date.getTime() - 10 * 60 * 1000;
+  const endsAt = date.getTime() + 60 * 60 * 1000;
+
+  return now >= startsAt && now <= endsAt;
 }
 
 export const getDoctorProfile = asyncHandler(async (req, res) => {
@@ -235,7 +245,7 @@ export const getDoctorSchedule = asyncHandler(async (req, res) => {
 
 export const updateSchedule = asyncHandler(async (req, res) => {
   const { doctorId } = req.user;
-  const { workingDays, availableSlots, isAvailable, maxAppointmentsPerDay, requestAdminApproval, note } = req.body;
+  const { workingDays, availableSlots, isAvailable, maxAppointmentsPerDay } = req.body;
 
   const doctor = await Doctor.findByIdAndUpdate(
     doctorId,
@@ -247,10 +257,8 @@ export const updateSchedule = asyncHandler(async (req, res) => {
         ...(typeof maxAppointmentsPerDay === 'number' && maxAppointmentsPerDay > 0 && {
           maxAppointmentsPerDay,
         }),
-        ...(requestAdminApproval && {
-          scheduleStatus: 'pending_approval',
-          scheduleNotes: note || '',
-        }),
+        scheduleStatus: 'approved',
+        scheduleNotes: '',
       },
     },
     { new: true }
@@ -258,27 +266,6 @@ export const updateSchedule = asyncHandler(async (req, res) => {
 
   if (!doctor) {
     throw new ApiError(404, 'Doctor not found');
-  }
-
-  // If doctor requested admin approval, notify the first admin user
-  if (requestAdminApproval) {
-    const adminUser = await User.findOne({ role: 'admin' }).select('_id name email');
-    if (adminUser?._id) {
-      await Notification.create({
-        senderUserId: req.user.id,
-        recipientUserId: adminUser._id,
-        recipientRole: 'admin',
-        category: 'SCHEDULE',
-        title: 'New schedule submitted for approval',
-        message: `${doctor.userId ? 'A doctor' : 'Doctor'} has submitted an updated schedule for approval.`,
-        severity: 'info',
-        metadata: {
-          doctorId: doctor._id,
-          maxAppointmentsPerDay: doctor.maxAppointmentsPerDay,
-          workingDays: doctor.workingDays,
-        },
-      });
-    }
   }
 
   res.status(200).json({
@@ -939,6 +926,48 @@ export const cancelAppointment = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: 'Appointment cancelled',
+    data: appointment,
+  });
+});
+
+export const startAppointmentVideoSession = asyncHandler(async (req, res) => {
+  const { appointmentId } = req.params;
+  const { doctorId } = req.user;
+
+  const appointment = await Appointment.findOne({ _id: appointmentId, doctorId });
+  if (!appointment) {
+    throw new ApiError(404, 'Appointment not found');
+  }
+
+  if (appointment.consultationType !== 'Video Call') {
+    throw new ApiError(400, 'This is not a video consultation');
+  }
+
+  if (!['scheduled', 'confirmed'].includes(appointment.status)) {
+    throw new ApiError(400, 'Only upcoming appointments can start consultation');
+  }
+
+  if (!isVideoJoinWindowOpen(appointment.appointmentDate)) {
+    throw new ApiError(
+      400,
+      'Video consultation can be started 10 minutes before scheduled time until 60 minutes after start'
+    );
+  }
+
+  if (!String(appointment.videoJoinUrl || '').trim()) {
+    appointment.videoJoinUrl = 'https://meet.google.com/new';
+  }
+  appointment.videoProvider = appointment.videoProvider || 'google-meet';
+  appointment.videoSessionStatus = 'active';
+  appointment.videoStartedAt = appointment.videoStartedAt || new Date();
+  appointment.videoStartedByRole = 'doctor';
+  await appointment.save();
+
+  await mirrorStatusToPatientBackend(appointment);
+
+  res.status(200).json({
+    success: true,
+    message: 'Video consultation session started',
     data: appointment,
   });
 });

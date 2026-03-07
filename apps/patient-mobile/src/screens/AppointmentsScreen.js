@@ -33,8 +33,63 @@ import {
 } from '../utils/dateTime';
 
 const consultationTypes = ['Video Call', 'Audio Call', 'In-Person'];
-const timeOptions = ['09:00', '10:30', '12:00', '14:00', '16:30', '18:00'];
-const futureDateOptions = getFutureDateOptions(30);
+const defaultHalfHourTimeOptions = [
+  '09:00',
+  '09:30',
+  '10:00',
+  '10:30',
+  '11:00',
+  '11:30',
+  '12:00',
+  '12:30',
+  '13:00',
+  '13:30',
+  '14:00',
+  '14:30',
+  '15:00',
+  '15:30',
+  '16:00',
+  '16:30',
+  '17:00',
+  '17:30',
+  '18:00',
+  '18:30',
+  '19:00',
+  '19:30',
+  '20:00',
+  '20:30',
+  '21:00',
+];
+const futureDateOptions = getFutureDateOptions(30, { includeToday: true });
+
+function normalizeSlotTo24Hour(slot) {
+  const raw = String(slot || '').trim();
+  if (!raw) return '';
+
+  const hhmm = raw.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (hhmm) {
+    const h = String(Number(hhmm[1])).padStart(2, '0');
+    return `${h}:${hhmm[2]}`;
+  }
+
+  const ampm = raw.match(/^(\d{1,2}):([0-5]\d)\s*(AM|PM)$/i);
+  if (!ampm) return '';
+  let hours = Number(ampm[1]);
+  const minutes = ampm[2];
+  const period = ampm[3].toUpperCase();
+  if (period === 'AM') {
+    if (hours === 12) hours = 0;
+  } else if (hours !== 12) {
+    hours += 12;
+  }
+  return `${String(hours).padStart(2, '0')}:${minutes}`;
+}
+
+function slotToMinutes(slot24) {
+  const [h, m] = String(slot24).split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return -1;
+  return h * 60 + m;
+}
 
 function SelectField({ label, value, options, placeholder, open, onToggle, onSelect, styles }) {
   return (
@@ -111,10 +166,11 @@ export default function AppointmentsScreen({ route }) {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showAllAppointments, setShowAllAppointments] = useState(false);
+  const [doctorReloadTick, setDoctorReloadTick] = useState(0);
 
   const [selectedDoctor, setSelectedDoctor] = useState('');
   const [selectedDate, setSelectedDate] = useState(futureDateOptions[0]?.value || '');
-  const [selectedTime, setSelectedTime] = useState(timeOptions[0]);
+  const [selectedTime, setSelectedTime] = useState(defaultHalfHourTimeOptions[0]);
   const [useManualDoctor, setUseManualDoctor] = useState(false);
   const [useManualDateTime, setUseManualDateTime] = useState(false);
   const [doctor, setDoctor] = useState('');
@@ -127,6 +183,37 @@ export default function AppointmentsScreen({ route }) {
     () => doctorOptions.find((option) => option.value === selectedDoctor) || null,
     [doctorOptions, selectedDoctor]
   );
+  const selectedDateOption = useMemo(
+    () => futureDateOptions.find((item) => item.value === selectedDate) || null,
+    [selectedDate]
+  );
+  const availableTimeOptions = useMemo(() => {
+    const doctorSlots = Array.isArray(selectedDoctorOption?.availableSlots)
+      ? selectedDoctorOption.availableSlots
+          .map(normalizeSlotTo24Hour)
+          .filter(Boolean)
+      : [];
+
+    const baseSlots = doctorSlots.length
+      ? [...new Set(doctorSlots)].sort((a, b) => slotToMinutes(a) - slotToMinutes(b))
+      : defaultHalfHourTimeOptions;
+
+    const selectedDateObj = selectedDateOption?.date ? new Date(selectedDateOption.date) : new Date(selectedDate);
+    if (Number.isNaN(selectedDateObj.getTime())) {
+      return baseSlots;
+    }
+
+    const now = new Date();
+    const isToday =
+      selectedDateObj.getFullYear() === now.getFullYear() &&
+      selectedDateObj.getMonth() === now.getMonth() &&
+      selectedDateObj.getDate() === now.getDate();
+
+    if (!isToday) return baseSlots;
+
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    return baseSlots.filter((slot) => slotToMinutes(slot) > nowMinutes);
+  }, [selectedDate, selectedDateOption, selectedDoctorOption]);
 
   const stats = useMemo(() => {
     const upcomingCount = appointments.filter((item) => item.status === 'upcoming').length;
@@ -154,6 +241,8 @@ export default function AppointmentsScreen({ route }) {
             name: item?.name || 'Doctor',
             doctorPortalDoctorId: isObjectId ? rawPortalId : '',
             consultationFee: Number(item?.price ?? item?.consultationFee ?? 0),
+            availableSlots: Array.isArray(item?.availableSlots) ? item.availableSlots : [],
+            workingDays: Array.isArray(item?.workingDays) ? item.workingDays : [],
           };
         });
         setDoctorOptions(options);
@@ -166,7 +255,7 @@ export default function AppointmentsScreen({ route }) {
     }
 
     loadDoctors();
-  }, [token]);
+  }, [token, doctorReloadTick]);
 
   useEffect(() => {
     const params = route?.params || {};
@@ -213,9 +302,21 @@ export default function AppointmentsScreen({ route }) {
 
   useFocusEffect(
     useCallback(() => {
+      setDoctorReloadTick((value) => value + 1);
       loadAppointments();
     }, [loadAppointments])
   );
+
+  useEffect(() => {
+    if (!availableTimeOptions.length) {
+      if (selectedTime) setSelectedTime('');
+      return;
+    }
+
+    if (!availableTimeOptions.includes(selectedTime)) {
+      setSelectedTime(availableTimeOptions[0]);
+    }
+  }, [availableTimeOptions, selectedTime]);
 
   const handleCreate = async () => {
     try {
@@ -247,6 +348,11 @@ export default function AppointmentsScreen({ route }) {
         return;
       }
 
+      if (!useManualDateTime && !selectedTime) {
+        Alert.alert('No slots available', 'No valid time slots remain for the selected date.');
+        return;
+      }
+
       if (!isFutureDateTime(iso)) {
         Alert.alert('Future date required', 'Please choose a date and time in the future.');
         return;
@@ -270,7 +376,7 @@ export default function AppointmentsScreen({ route }) {
       setDatetime('');
         setSelectedDoctor(doctorOptions[0]?.value || '');
         setSelectedDate(futureDateOptions[0]?.value || '');
-        setSelectedTime(timeOptions[0]);
+        setSelectedTime(defaultHalfHourTimeOptions[0]);
       setConsultationType('Video Call');
       setNotes('');
       await loadAppointments();
@@ -371,9 +477,9 @@ export default function AppointmentsScreen({ route }) {
 
         <SelectField
           label="Date"
-          value={futureDateOptions.find((item) => item.value === selectedDate)?.label}
+          value={selectedDateOption?.label}
           options={futureDateOptions}
-          placeholder="Select future date"
+          placeholder="Select date"
           open={openField === 'date'}
           onToggle={() => setOpenField(openField === 'date' ? null : 'date')}
           onSelect={(value) => {
@@ -386,7 +492,7 @@ export default function AppointmentsScreen({ route }) {
         <SelectField
           label="Time"
           value={selectedTime}
-          options={timeOptions.map((item) => ({ label: item, value: item }))}
+          options={availableTimeOptions.map((item) => ({ label: item, value: item }))}
           placeholder="Select time"
           open={openField === 'time'}
           onToggle={() => setOpenField(openField === 'time' ? null : 'time')}
@@ -396,6 +502,9 @@ export default function AppointmentsScreen({ route }) {
           }}
           styles={styles}
         />
+        {!useManualDateTime && availableTimeOptions.length === 0 && (
+          <Text style={styles.timeHint}>No remaining time slots for this date. Choose another date.</Text>
+        )}
 
         <TouchableOpacity onPress={() => setUseManualDateTime((prev) => !prev)} style={styles.toggleRow}>
           <Text style={styles.toggleText}>{useManualDateTime ? 'Use date/time selectors instead' : 'Type date-time manually (optional)'}</Text>
@@ -544,6 +653,11 @@ const createStyles = (colors) => StyleSheet.create({
   },
   toggleText: {
     color: colors.primaryLight,
+    ...typography.caption,
+  },
+  timeHint: {
+    color: colors.warning,
+    marginBottom: 10,
     ...typography.caption,
   },
   statsRow: {

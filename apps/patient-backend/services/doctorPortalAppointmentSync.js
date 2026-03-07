@@ -98,6 +98,13 @@ function buildSyncPayload(appointment) {
     notes: source.notes,
     consultationType: source.consultationType,
     consultationFee: source.consultationFee,
+    videoProvider: source.videoProvider,
+    videoJoinUrl: source.videoJoinUrl,
+    videoCalendarUrl: source.videoCalendarUrl,
+    videoSessionStatus: source.videoSessionStatus,
+    videoStartedAt: source.videoStartedAt,
+    videoEndedAt: source.videoEndedAt,
+    videoStartedByRole: source.videoStartedByRole,
     patientName: source.patientName,
     patientEmail: source.patientEmail,
     patientPhone: source.patientPhone,
@@ -188,6 +195,23 @@ async function mirrorUpdateToDoctorPortal(appointment, updates = {}) {
     notes: updates.notes !== undefined ? updates.notes : source.notes,
     consultationFee:
       updates.consultationFee !== undefined ? updates.consultationFee : source.consultationFee,
+    videoProvider: updates.videoProvider || source.videoProvider,
+    videoJoinUrl:
+      updates.videoJoinUrl !== undefined ? updates.videoJoinUrl : source.videoJoinUrl,
+    videoCalendarUrl:
+      updates.videoCalendarUrl !== undefined ? updates.videoCalendarUrl : source.videoCalendarUrl,
+    videoSessionStatus:
+      updates.videoSessionStatus !== undefined
+        ? updates.videoSessionStatus
+        : source.videoSessionStatus,
+    videoStartedAt:
+      updates.videoStartedAt !== undefined ? updates.videoStartedAt : source.videoStartedAt,
+    videoEndedAt:
+      updates.videoEndedAt !== undefined ? updates.videoEndedAt : source.videoEndedAt,
+    videoStartedByRole:
+      updates.videoStartedByRole !== undefined
+        ? updates.videoStartedByRole
+        : source.videoStartedByRole,
     patientPhone: updates.patientPhone || source.patientPhone,
     patientAge: updates.patientAge !== undefined ? updates.patientAge : source.patientAge,
   });

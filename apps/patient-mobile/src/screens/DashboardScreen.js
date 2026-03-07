@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL } from '../config/api';
 import ScreenLayout from '../components/ScreenLayout';
@@ -15,6 +15,8 @@ import { useTheme } from '../context/ThemeContext';
 import { seedDemoData } from '../services/demoService';
 import { APP_NAME, APP_TAGLINE } from '../config/branding';
 import { getDueMedicationReminders, listMedicationReminders } from '../services/medicationReminderService';
+import { listVideoAppointments, startVideoConsultation } from '../services/appointmentService';
+import { formatDateTimeWithDay } from '../utils/dateTime';
 
 const shortcuts = [
   { title: 'Find Doctor', route: 'FindDoctor', icon: 'search-outline' },
@@ -46,6 +48,7 @@ export default function DashboardScreen({ navigation }) {
   const styles = createStyles(colors);
   const [activeReminderCount, setActiveReminderCount] = useState(0);
   const [dueReminderCount, setDueReminderCount] = useState(0);
+  const [nextVideoConsult, setNextVideoConsult] = useState(null);
 
   const profileCompletion = useMemo(() => {
     const checks = [Boolean(user?.name), Boolean(user?.email), Boolean(user?.phone)];
@@ -78,6 +81,30 @@ export default function DashboardScreen({ navigation }) {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadVideoConsult() {
+      if (!token) return;
+      try {
+        const items = await listVideoAppointments(token);
+        if (!mounted) return;
+        const upcoming = (Array.isArray(items) ? items : [])
+          .filter((item) => item.status === 'upcoming')
+          .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime());
+        setNextVideoConsult(upcoming[0] || null);
+      } catch (error) {
+        if (!mounted) return;
+        setNextVideoConsult(null);
+      }
+    }
+
+    loadVideoConsult();
+    return () => {
+      mounted = false;
+    };
+  }, [token]);
 
   const handleSeedDemo = async () => {
     try {
@@ -152,7 +179,7 @@ export default function DashboardScreen({ navigation }) {
       </StaggerFadeIn>
 
       <StaggerFadeIn index={2}>
-      <LinearGradient
+      {/* <LinearGradient
         colors={[colors.primary, colors.cyan, colors.primary]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
@@ -174,7 +201,7 @@ export default function DashboardScreen({ navigation }) {
             <Text style={styles.careStatValue}>{profileCompletion}%</Text>
           </View>
         </View>
-      </LinearGradient>
+      </LinearGradient> */}
       </StaggerFadeIn>
 
       <StaggerFadeIn index={3}>
@@ -193,6 +220,42 @@ export default function DashboardScreen({ navigation }) {
         ))}
       </View>
       </StaggerFadeIn>
+
+      {!!nextVideoConsult && (
+        <StaggerFadeIn index={4}>
+          <GlassCard style={styles.videoCard}>
+            <View style={styles.videoRow}>
+              <Text style={styles.videoTitle}>Next Video Consult</Text>
+              <Text style={styles.videoDoctor}>{nextVideoConsult.doctor}</Text>
+            </View>
+            <Text style={styles.videoMeta}>{formatDateTimeWithDay(nextVideoConsult.datetime)}</Text>
+            <View style={styles.videoActions}>
+              <TouchableOpacity
+                style={styles.videoPrimary}
+                onPress={async () => {
+                  try {
+                    const active = nextVideoConsult.videoSessionStatus === 'active';
+                    const data = active
+                      ? nextVideoConsult
+                      : await startVideoConsultation(token, nextVideoConsult.id || nextVideoConsult._id);
+                    const url = data?.videoJoinUrl || nextVideoConsult.videoJoinUrl || 'https://meet.google.com/new';
+                    await Linking.openURL(url);
+                  } catch (error) {
+                    alert(error.message);
+                  }
+                }}
+              >
+                <Text style={styles.videoPrimaryText}>
+                  {nextVideoConsult.videoSessionStatus === 'active' ? 'Join now' : 'Start at consult time'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.videoSecondary} onPress={() => navigation.navigate('VideoConsult')}>
+                <Text style={styles.videoSecondaryText}>Open Video Console</Text>
+              </TouchableOpacity>
+            </View>
+          </GlassCard>
+        </StaggerFadeIn>
+      )}
 
       {/* <StaggerFadeIn index={2}>
       <GlassCard style={styles.cardSpacing}>
@@ -221,7 +284,7 @@ export default function DashboardScreen({ navigation }) {
       </View>
       </StaggerFadeIn> */}
 
-      <StaggerFadeIn index={5}>
+      <StaggerFadeIn index={6}>
       <Text style={styles.sectionTitle}>More Services</Text>
       <View style={styles.shortcutWrap}>
         {shortcuts.map((item) => (
@@ -237,7 +300,7 @@ export default function DashboardScreen({ navigation }) {
       </View>
       </StaggerFadeIn>
 
-      <StaggerFadeIn index={6}>
+      <StaggerFadeIn index={7}>
       <GlowButton title="Open AI Assistant" onPress={() => navigation.navigate('AI')} style={{ marginTop: 6 }} />
       </StaggerFadeIn>
 
@@ -385,6 +448,61 @@ const createStyles = (colors) => StyleSheet.create({
     marginTop: 3,
     color: colors.subtext,
     ...typography.caption,
+  },
+  videoCard: {
+    marginTop: 12,
+  },
+  videoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  videoTitle: {
+    color: colors.text,
+    ...typography.button,
+  },
+  videoDoctor: {
+    color: colors.primaryLight,
+    ...typography.caption,
+    fontWeight: '700',
+  },
+  videoMeta: {
+    marginTop: 5,
+    color: colors.subtext,
+    ...typography.caption,
+  },
+  videoActions: {
+    marginTop: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  videoPrimary: {
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    flexGrow: 1,
+    alignItems: 'center',
+  },
+  videoPrimaryText: {
+    color: '#fff',
+    ...typography.button,
+  },
+  videoSecondary: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    flexGrow: 1,
+    alignItems: 'center',
+  },
+  videoSecondaryText: {
+    color: colors.primaryLight,
+    ...typography.button,
   },
   heroStats: {
     marginTop: 14,

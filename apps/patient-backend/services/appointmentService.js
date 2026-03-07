@@ -3,6 +3,7 @@ const {
   mirrorCreateToDoctorPortal,
   mirrorUpdateToDoctorPortal,
 } = require('./doctorPortalAppointmentSync');
+const { buildVideoLinkPayload } = require('./videoConsultationService');
 
 function applyUserScope(query, user) {
   const scoped = { ...query };
@@ -58,7 +59,7 @@ async function findMatching(user, entities = {}, includeAllStatuses = false) {
 }
 
 async function create(user, payload) {
-  const appointment = await Appointment.create({
+  const basePayload = {
     patientName: payload.patientName || user.name,
     patientEmail: payload.patientEmail || user.email,
     doctor: payload.doctor,
@@ -71,7 +72,18 @@ async function create(user, payload) {
     status: payload.status || 'upcoming',
     patientPhone: payload.patientPhone,
     patientAge: payload.patientAge,
-  });
+  };
+
+  const isVideo = basePayload.consultationType === 'Video Call';
+  if (isVideo) {
+    const generated = buildVideoLinkPayload(basePayload);
+    basePayload.videoProvider = generated.videoProvider;
+    basePayload.videoJoinUrl = generated.videoJoinUrl;
+    basePayload.videoCalendarUrl = generated.videoCalendarUrl;
+    basePayload.videoSessionStatus = 'scheduled';
+  }
+
+  const appointment = await Appointment.create(basePayload);
 
   try {
     const mirrored = await mirrorCreateToDoctorPortal(appointment);

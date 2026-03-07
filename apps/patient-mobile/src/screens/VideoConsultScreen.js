@@ -1,338 +1,314 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import ScreenLayout from '../components/ScreenLayout';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { typography } from '../theme/typography';
+import { useFocusEffect } from '@react-navigation/native';
+import ScreenLayout from '../components/ScreenLayout';
+import GlassCard from '../components/GlassCard';
 import StaggerFadeIn from '../components/StaggerFadeIn';
-import { LinearGradient } from 'expo-linear-gradient';
+import { typography } from '../theme/typography';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { createConsultationRecording, listConsultationRecordings } from '../services/consultationService';
+import { listVideoAppointments, startVideoConsultation } from '../services/appointmentService';
+import { formatDateTimeWithDay } from '../utils/dateTime';
 
-const LOCAL_RECORDINGS_KEY = 'mediverse_local_consultation_recordings';
-
-const mockLines = [
-  { speaker: 'Dr. Johnson', text: 'Can you describe the chest discomfort in detail?' },
-  { speaker: 'You', text: 'It is sharp and mostly appears during stress.' },
-  { speaker: 'Dr. Johnson', text: 'Let us schedule ECG and blood work for safety.' },
-];
+function isJoinWindowOpen(datetime) {
+  const when = new Date(datetime).getTime();
+  if (Number.isNaN(when)) return false;
+  const now = Date.now();
+  return now >= when - 10 * 60 * 1000 && now <= when + 60 * 60 * 1000;
+}
 
 export default function VideoConsultScreen() {
-  const { colors, isDark } = useTheme();
-  const styles = createStyles(colors);
+  const { colors } = useTheme();
   const { token } = useAuth();
-  const [muted, setMuted] = useState(false);
-  const [videoOn, setVideoOn] = useState(true);
-  const [recording, setRecording] = useState(false);
-  const [recordStartAt, setRecordStartAt] = useState(null);
-  const [saveState, setSaveState] = useState('No recording saved yet');
-  const [savedCount, setSavedCount] = useState(0);
-  const [transcript, setTranscript] = useState(mockLines);
+  const styles = createStyles(colors);
 
-  useEffect(() => {
-    let mounted = true;
+  const [loading, setLoading] = useState(false);
+  const [appointments, setAppointments] = useState([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
 
-    async function loadSaved() {
-      if (!token) return;
-      try {
-        const cloud = await listConsultationRecordings(token);
-        const count = Array.isArray(cloud?.data) ? cloud.data.length : 0;
-        if (!mounted) return;
-        setSavedCount(count);
-        if (count > 0) {
-          setSaveState(`Cloud recordings: ${count}`);
-        }
-      } catch (error) {
-        const localRaw = await AsyncStorage.getItem(LOCAL_RECORDINGS_KEY);
-        const local = localRaw ? JSON.parse(localRaw) : [];
-        if (!mounted) return;
-        setSavedCount(local.length);
-        if (local.length > 0) {
-          setSaveState(`Mobile recordings: ${local.length}`);
-        }
-      }
-    }
-
-    loadSaved();
-    return () => {
-      mounted = false;
-    };
-  }, [token]);
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setTranscript((prev) => {
-        const random = Math.random() > 0.5
-          ? { speaker: 'Dr. Johnson', text: 'Any dizziness, breathlessness, or palpitations recently?' }
-          : { speaker: 'You', text: 'Mild dizziness sometimes, no severe breathlessness.' };
-        return [...prev.slice(-7), random];
-      });
-    }, 15000);
-
-    return () => clearInterval(id);
-  }, []);
-
-  const callStatus = useMemo(() => {
-    if (!videoOn && muted) return 'Audio and video off';
-    if (!videoOn) return 'Video off';
-    if (muted) return 'Muted';
-    return 'Live consultation';
-  }, [videoOn, muted]);
-
-  const saveRecordingNow = async () => {
-    const startedAt = recordStartAt || new Date();
-    const endedAt = new Date();
-    const payload = {
-      doctor: 'Dr. Fresh Smile',
-      startedAt,
-      endedAt,
-      meetingId: `video-${Date.now()}`,
-      notes: 'Demo consultation recording',
-      storageType: 'hybrid',
-      transcript: transcript.slice(-10).map((line, index) => ({
-        speaker: line.speaker,
-        text: line.text,
-        timestamp: new Date(endedAt.getTime() - (10 - index) * 15000),
-      })),
-    };
+  const loadVideoAppointments = useCallback(async () => {
+    if (!token) return;
 
     try {
-      await createConsultationRecording(token, payload);
-      setSaveState('Recording saved to cloud');
-      setSavedCount((prev) => prev + 1);
-      Alert.alert('Recording saved', 'Consultation recording stored in cloud.');
-      return;
+      setLoading(true);
+      const data = await listVideoAppointments(token);
+      const sorted = Array.isArray(data)
+        ? data.sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime())
+        : [];
+      setAppointments(sorted);
+      if (!selectedId && sorted[0]) {
+        setSelectedId(String(sorted[0].id || sorted[0]._id));
+      }
     } catch (error) {
-      const raw = await AsyncStorage.getItem(LOCAL_RECORDINGS_KEY);
-      const local = raw ? JSON.parse(raw) : [];
-      local.unshift({ ...payload, savedAt: new Date().toISOString(), storageType: 'mobile' });
-      await AsyncStorage.setItem(LOCAL_RECORDINGS_KEY, JSON.stringify(local.slice(0, 20)));
-      setSaveState('Cloud unavailable — saved on mobile');
-      setSavedCount(local.length);
-      Alert.alert('Recording saved locally', 'Cloud was unavailable, recording was stored on this device.');
+      Alert.alert('Video consultation', error.message);
+      setAppointments([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, selectedId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadVideoAppointments();
+    }, [loadVideoAppointments])
+  );
+
+  const selected = useMemo(() => {
+    const picked = appointments.find((item) => String(item.id || item._id) === selectedId);
+    return picked || appointments[0] || null;
+  }, [appointments, selectedId]);
+
+  const canStart = selected
+    ? selected.status === 'upcoming' && isJoinWindowOpen(selected.datetime)
+    : false;
+
+  const isActive = selected?.videoSessionStatus === 'active';
+  const joinUrl = selected?.videoJoinUrl || '';
+
+  const openExternal = async (url) => {
+    try {
+      if (!url) return;
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        Alert.alert('Cannot open link', 'No app/browser available to open this URL.');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch (error) {
+      Alert.alert('Open link failed', error.message);
     }
   };
 
-  const toggleRecording = async () => {
-    if (recording) {
-      setRecording(false);
-      await saveRecordingNow();
-      setRecordStartAt(null);
-      return;
-    }
+  const handleStartOrJoin = async () => {
+    if (!selected) return;
 
-    setRecordStartAt(new Date());
-    setRecording(true);
+    try {
+      setActionLoading(true);
+      if (!isActive) {
+        const updated = await startVideoConsultation(token, selected.id || selected._id);
+        await loadVideoAppointments();
+        await openExternal(updated?.videoJoinUrl || joinUrl || 'https://meet.google.com/new');
+      } else {
+        await openExternal(joinUrl || 'https://meet.google.com/new');
+      }
+    } catch (error) {
+      Alert.alert('Video consultation', error.message);
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   return (
-    <ScreenLayout title="Video Consultation" subtitle="AI-assisted telemedicine session">
+    <ScreenLayout title="Video Consultation" subtitle="Google Meet based consult workflow">
       <StaggerFadeIn index={0}>
-      <View style={styles.stageWrap}>
-        <Image
-          source={{ uri: 'https://images.unsplash.com/photo-1612349316228-5942a9b489c2?auto=format&fit=crop&w=1000&q=80' }}
-          style={styles.stageImage}
-        />
-        <LinearGradient colors={['transparent', isDark ? 'rgba(2,6,23,0.76)' : 'rgba(15,23,42,0.28)']} style={styles.stageShade}>
-          <Text style={styles.name}>Dr. Fresh Smile</Text>
-          <Text style={styles.status}>{callStatus}</Text>
-        </LinearGradient>
-        <View style={styles.selfPreview}>
-          <Image
-            source={{ uri: 'https://images.unsplash.com/photo-1607990281513-2c110a25bd8c?auto=format&fit=crop&w=400&q=80' }}
-            style={styles.selfPreviewImg}
-          />
-        </View>
-      </View>
+        <GlassCard style={styles.infoCard}>
+          <Text style={styles.infoTitle}>How it works</Text>
+          <Text style={styles.infoText}>1. Book appointment with consultation type "Video Call".</Text>
+          <Text style={styles.infoText}>2. At consult time, tap Start/Join to open Google Meet.</Text>
+          <Text style={styles.infoText}>3. Calendar link includes doctor, patient and schedule details.</Text>
+        </GlassCard>
       </StaggerFadeIn>
 
-      <StaggerFadeIn index={1}>
-      <View style={styles.controlsDock}>
-        <TouchableOpacity style={styles.ctrlCircle} onPress={() => setMuted((v) => !v)}>
-          <Ionicons name={muted ? 'mic-off-outline' : 'mic-outline'} size={20} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.ctrlCircle} onPress={() => setVideoOn((v) => !v)}>
-          <Ionicons name={videoOn ? 'videocam-outline' : 'videocam-off-outline'} size={20} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.ctrlCircle} onPress={toggleRecording}>
-          <Ionicons name={recording ? 'radio-button-on' : 'radio-button-on-outline'} size={20} color={recording ? colors.danger : colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.endCallBtn} onPress={() => Alert.alert('Call ended', 'Returning to dashboard...')}>
-          <Ionicons name="call" size={20} color="#fff" />
-        </TouchableOpacity>
-      </View>
-      </StaggerFadeIn>
+      {loading ? (
+        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+      ) : (
+        <>
+          <StaggerFadeIn index={1}>
+            <Text style={styles.sectionTitle}>Your Video Appointments</Text>
+            {appointments.length === 0 && (
+              <Text style={styles.empty}>No video consultations found. Book one from Appointments.</Text>
+            )}
+            <View style={styles.selectorWrap}>
+              {appointments.slice(0, 6).map((item) => {
+                const id = String(item.id || item._id);
+                const active = id === String(selected?.id || selected?._id || '');
+                return (
+                  <TouchableOpacity
+                    key={id}
+                    style={[styles.selectorChip, active && styles.selectorChipActive]}
+                    onPress={() => setSelectedId(id)}
+                  >
+                    <Text style={[styles.selectorText, active && styles.selectorTextActive]} numberOfLines={1}>
+                      {formatDateTimeWithDay(item.datetime)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </StaggerFadeIn>
 
-      <StaggerFadeIn index={2}>
-      <View style={styles.recordingInfoCard}>
-        <Text style={styles.recordingInfoTitle}>Recording Storage</Text>
-        <Text style={styles.recordingInfoText}>{saveState}</Text>
-        <Text style={styles.recordingInfoText}>Saved recordings: {savedCount}</Text>
-      </View>
-      </StaggerFadeIn>
+          {!!selected && (
+            <StaggerFadeIn index={2}>
+              <GlassCard style={styles.consultCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.consultTitle}>With {selected.doctor || 'Doctor'}</Text>
+                  <Text style={styles.statusText}>{selected.videoSessionStatus || 'scheduled'}</Text>
+                </View>
+                <Text style={styles.meta}>When: {formatDateTimeWithDay(selected.datetime)}</Text>
+                <Text style={styles.meta}>Type: {selected.consultationType}</Text>
+                <Text style={styles.meta}>Appointment status: {selected.status}</Text>
 
-      <StaggerFadeIn index={3}>
-      <View style={styles.quickActionsRow}>
-        <TouchableOpacity style={styles.quickAction} onPress={() => Alert.alert('Prescription', 'E-prescription draft opened')}>
-          <Ionicons name="document-text-outline" size={16} color={colors.primaryLight} />
-          <Text style={styles.quickActionText}>Prescription</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.quickAction} onPress={() => Alert.alert('Emergency', 'Emergency protocol activated. Reach nearest ER immediately.')}>
-          <Ionicons name="warning-outline" size={16} color={colors.warning} />
-          <Text style={styles.quickActionText}>Emergency</Text>
-        </TouchableOpacity>
-      </View>
-      </StaggerFadeIn>
+                <View style={styles.actionsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.mainAction,
+                      (!isActive && !canStart) && styles.mainActionDisabled,
+                    ]}
+                    disabled={actionLoading || (!isActive && !canStart)}
+                    onPress={handleStartOrJoin}
+                  >
+                    <Ionicons name="videocam-outline" size={18} color="#fff" />
+                    <Text style={styles.mainActionText}>
+                      {actionLoading ? 'Please wait...' : isActive ? 'Join Consultation' : 'Start Consultation'}
+                    </Text>
+                  </TouchableOpacity>
 
-      <StaggerFadeIn index={4}>
-      <View style={styles.transcriptCard}>
-        <Text style={styles.transcriptTitle}>Real-time transcription</Text>
-        {transcript.map((line, index) => (
-          <Text key={`${line.speaker}-${index}`} style={styles.line}>
-            <Text style={styles.speaker}>{line.speaker}: </Text>
-            {line.text}
-          </Text>
-        ))}
-      </View>
-      </StaggerFadeIn>
+                  {!!selected.videoCalendarUrl && (
+                    <TouchableOpacity
+                      style={styles.secondaryAction}
+                      onPress={() => openExternal(selected.videoCalendarUrl)}
+                    >
+                      <Ionicons name="calendar-outline" size={16} color={colors.primaryLight} />
+                      <Text style={styles.secondaryActionText}>Open Calendar Details</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {!canStart && !isActive && selected.status === 'upcoming' && (
+                  <Text style={styles.windowHint}>
+                    Start button becomes active 10 minutes before appointment time.
+                  </Text>
+                )}
+              </GlassCard>
+            </StaggerFadeIn>
+          )}
+        </>
+      )}
     </ScreenLayout>
   );
 }
 
-const createStyles = (colors) => StyleSheet.create({
-  stageWrap: {
-    borderRadius: 18,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceStrong,
-    marginBottom: 10,
-    minHeight: 340,
-    position: 'relative',
-  },
-  stageImage: {
-    width: '100%',
-    height: 340,
-  },
-  stageShade: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: 14,
-  },
-  name: {
-    color: '#fff',
-    ...typography.h3,
-  },
-  status: {
-    color: '#e2e8f0',
-    marginTop: 2,
-    ...typography.caption,
-  },
-  selfPreview: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 78,
-    height: 102,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    overflow: 'hidden',
-    backgroundColor: colors.surfaceStrong,
-  },
-  selfPreviewImg: {
-    width: '100%',
-    height: '100%',
-  },
-  controlsDock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginBottom: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceStrong,
-    paddingVertical: 8,
-  },
-  ctrlCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  endCallBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.danger,
-  },
-  quickActionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  quickAction: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingVertical: 10,
-  },
-  quickActionText: {
-    color: colors.text,
-    ...typography.button,
-  },
-  transcriptCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  recordingInfoCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: 12,
-    marginBottom: 10,
-  },
-  recordingInfoTitle: {
-    color: colors.text,
-    ...typography.button,
-    marginBottom: 4,
-  },
-  recordingInfoText: {
-    color: colors.subtext,
-    ...typography.caption,
-    marginBottom: 2,
-  },
-  transcriptTitle: {
-    color: colors.text,
-    ...typography.button,
-    marginBottom: 8,
-  },
-  line: {
-    color: colors.subtext,
-    marginBottom: 6,
-    ...typography.body,
-  },
-  speaker: {
-    color: colors.primaryLight,
-    ...typography.button,
-  },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    infoCard: {
+      marginBottom: 10,
+    },
+    infoTitle: {
+      color: colors.text,
+      ...typography.button,
+      marginBottom: 6,
+    },
+    infoText: {
+      color: colors.subtext,
+      ...typography.caption,
+      marginBottom: 4,
+    },
+    sectionTitle: {
+      color: colors.text,
+      ...typography.button,
+      marginBottom: 8,
+    },
+    empty: {
+      color: colors.subtext,
+      ...typography.caption,
+      marginBottom: 10,
+    },
+    selectorWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 10,
+    },
+    selectorChip: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 999,
+      backgroundColor: colors.surface,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      maxWidth: '100%',
+    },
+    selectorChipActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors.chip,
+    },
+    selectorText: {
+      color: colors.subtext,
+      ...typography.caption,
+      maxWidth: 220,
+    },
+    selectorTextActive: {
+      color: colors.primaryLight,
+      ...typography.button,
+    },
+    consultCard: {
+      marginBottom: 10,
+    },
+    rowBetween: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 6,
+    },
+    consultTitle: {
+      color: colors.text,
+      ...typography.h3,
+      flex: 1,
+    },
+    statusText: {
+      color: colors.primaryLight,
+      textTransform: 'capitalize',
+      ...typography.caption,
+      fontWeight: '700',
+    },
+    meta: {
+      color: colors.subtext,
+      ...typography.caption,
+      marginBottom: 4,
+    },
+    actionsRow: {
+      marginTop: 10,
+      gap: 8,
+    },
+    mainAction: {
+      borderRadius: 12,
+      backgroundColor: colors.primary,
+      paddingVertical: 11,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    mainActionDisabled: {
+      opacity: 0.45,
+    },
+    mainActionText: {
+      color: '#fff',
+      ...typography.button,
+    },
+    secondaryAction: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: colors.surface,
+    },
+    secondaryActionText: {
+      color: colors.primaryLight,
+      ...typography.button,
+    },
+    windowHint: {
+      marginTop: 8,
+      color: colors.warning,
+      ...typography.caption,
+    },
+  });

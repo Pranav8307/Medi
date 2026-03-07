@@ -8,6 +8,7 @@ import {
   getDoctorAppointmentById,
   updateAppointmentStatus,
   acceptAppointment,
+  startAppointmentVideoSession,
   completeAppointment,
   cancelAppointment,
   getDoctorPatients,
@@ -43,6 +44,7 @@ router.get('/appointments-v2', verifyDoctor, getDoctorAppointmentsNew);
 router.get('/appointments/:appointmentId', verifyDoctor, getDoctorAppointmentById);
 router.put('/appointments/:appointmentId/status', verifyDoctor, updateAppointmentStatus);
 router.patch('/appointments/:appointmentId/accept', verifyDoctor, acceptAppointment);
+router.patch('/appointments/:appointmentId/video/start', verifyDoctor, startAppointmentVideoSession);
 router.patch('/appointments/:appointmentId/complete', verifyDoctor, completeAppointment);
 router.patch('/appointments/:appointmentId/cancel', verifyDoctor, cancelAppointment);
 

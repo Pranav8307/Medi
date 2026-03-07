@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import Appointment from '../models/Appointment.js';
 import Doctor from '../models/Doctor.js';
+import Notification from '../models/Notification.js';
 import Patient from '../models/Patient.js';
 import User from '../models/User.js';
 import { asyncHandler, ApiError } from '../utils/errors.js';
@@ -37,6 +38,23 @@ function buildTimeSlot(appointmentDate, fallback) {
   const hours = String(appointmentDate.getHours()).padStart(2, '0');
   const minutes = String(appointmentDate.getMinutes()).padStart(2, '0');
   return `${hours}:${minutes}`;
+}
+
+function toGoogleCalendarDate(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function buildGoogleCalendarUrl({ title, startAt, endAt, details }) {
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: normalizeText(title) || 'Video Consultation',
+    dates: `${toGoogleCalendarDate(startAt)}/${toGoogleCalendarDate(endAt)}`,
+    details: normalizeText(details),
+    location: 'Google Meet',
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
 function resolveDateOfBirthFromAge(patientAge) {
@@ -192,6 +210,13 @@ export const upsertExternalAppointment = asyncHandler(async (req, res) => {
     notes,
     consultationType,
     consultationFee,
+    videoProvider,
+    videoJoinUrl,
+    videoCalendarUrl,
+    videoSessionStatus,
+    videoStartedAt,
+    videoEndedAt,
+    videoStartedByRole,
     patientName,
     patientEmail,
     patientPhone,
@@ -223,6 +248,18 @@ export const upsertExternalAppointment = asyncHandler(async (req, res) => {
   const resolvedConsultationFee = Number.isFinite(parsedConsultationFee)
     ? parsedConsultationFee
     : Number(doctorRecord.consultationFee || 0);
+  const normalizedConsultationType =
+    ['Video Call', 'Audio Call', 'In-Person'].includes(consultationType)
+      ? consultationType
+      : 'Video Call';
+  const isVideoConsult = normalizedConsultationType === 'Video Call';
+  const appointmentEndDate = new Date(appointmentDate.getTime() + 30 * 60 * 1000);
+  const fallbackCalendarUrl = buildGoogleCalendarUrl({
+    title: `${normalizedConsultationType} with ${normalizeText(doctor) || 'Doctor'}`,
+    startAt: appointmentDate,
+    endAt: appointmentEndDate,
+    details: `Patient: ${normalizeText(patientName) || 'Patient'}. External ID: ${normalizedExternalId}`,
+  });
 
   let patientRecord = null;
   if (normalizedPatientEmail) {
@@ -239,6 +276,11 @@ export const upsertExternalAppointment = asyncHandler(async (req, res) => {
     }
   }
 
+  const existing = await Appointment.findOne({
+    externalSource: EXTERNAL_SOURCE,
+    externalId: normalizedExternalId,
+  }).select('_id');
+
   const payload = {
     doctorId: doctorRecord._id,
     patientName: normalizeText(patientName) || 'Patient',
@@ -247,12 +289,27 @@ export const upsertExternalAppointment = asyncHandler(async (req, res) => {
     appointmentDate,
     timeSlot: buildTimeSlot(appointmentDate, timeSlot),
     reason: normalizeText(reason) || normalizeText(notes) || normalizeText(consultationType) || '',
+    consultationType: normalizedConsultationType,
     status: mapStatus(status),
     notes: normalizeText(notes),
     consultationFee: resolvedConsultationFee,
     paymentStatus: ['pending', 'completed', 'refunded'].includes(paymentStatus)
       ? paymentStatus
       : 'pending',
+    videoProvider: isVideoConsult ? (normalizeText(videoProvider) || 'google-meet') : 'none',
+    videoJoinUrl: isVideoConsult ? (normalizeText(videoJoinUrl) || 'https://meet.google.com/new') : '',
+    videoCalendarUrl: isVideoConsult ? (normalizeText(videoCalendarUrl) || fallbackCalendarUrl) : '',
+    videoSessionStatus: isVideoConsult
+      ? (['scheduled', 'active', 'ended', 'cancelled'].includes(normalizeText(videoSessionStatus))
+          ? normalizeText(videoSessionStatus)
+          : 'scheduled')
+      : 'scheduled',
+    videoStartedAt: videoStartedAt ? new Date(videoStartedAt) : null,
+    videoEndedAt: videoEndedAt ? new Date(videoEndedAt) : null,
+    videoStartedByRole:
+      ['patient', 'doctor', 'admin', 'system'].includes(normalizeText(videoStartedByRole))
+        ? normalizeText(videoStartedByRole)
+        : '',
     externalSource: EXTERNAL_SOURCE,
     externalId: normalizedExternalId,
   };
@@ -272,6 +329,23 @@ export const upsertExternalAppointment = asyncHandler(async (req, res) => {
 
   if (patientRecord && normalizedPatientEmail) {
     await updatePatientAppointmentStats(patientRecord._id, normalizedPatientEmail);
+  }
+
+  if (!existing && isVideoConsult && doctorRecord.userId) {
+    await Notification.create({
+      senderUserId: null,
+      recipientUserId: doctorRecord.userId,
+      recipientRole: 'doctor',
+      category: 'SYSTEM',
+      title: 'New video consultation booked',
+      message: `${payload.patientName} booked a video consult on ${appointmentDate.toLocaleString()}.`,
+      severity: 'info',
+      metadata: {
+        appointmentId: String(appointment._id),
+        externalId: normalizedExternalId,
+        videoJoinUrl: payload.videoJoinUrl,
+      },
+    });
   }
 
   res.status(200).json({

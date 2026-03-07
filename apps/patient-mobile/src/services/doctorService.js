@@ -80,7 +80,13 @@ function buildPortalDoctorReviewsEndpoint(apiBase, doctorId) {
 }
 
 async function fetchPortalDoctorsFrom(apiBase) {
-  const response = await fetch(buildPortalDoctorsEndpoint(apiBase));
+  const endpoint = `${buildPortalDoctorsEndpoint(apiBase)}?t=${Date.now()}`;
+  const response = await fetch(endpoint, {
+    headers: {
+      'Cache-Control': 'no-cache',
+      Pragma: 'no-cache',
+    },
+  });
   if (!response.ok) {
     throw new Error(`Portal doctors request failed (${response.status}) at ${apiBase}`);
   }
@@ -269,21 +275,12 @@ function buildDoctorFromRegistered(item, index = 0) {
     about:
       item.about ||
       `${name} specializes in ${specialty} care with patient-centered treatment plans.`,
+    availableSlots: Array.isArray(item.availableSlots) ? item.availableSlots : [],
+    workingDays: Array.isArray(item.workingDays) ? item.workingDays : [],
   };
 }
 
 export async function getUnifiedDoctors(token) {
-  try {
-    const portalDoctors = await listPortalVerifiedDoctors();
-    if (Array.isArray(portalDoctors) && portalDoctors.length > 0) {
-      return ensureUniqueDoctorIds(
-        portalDoctors.map((item, index) => buildDoctorFromRegistered(item, index))
-      );
-    }
-  } catch (error) {
-    // fallback below
-  }
-
   if (!token) return getDoctors();
 
   try {
@@ -291,6 +288,17 @@ export async function getUnifiedDoctors(token) {
     if (Array.isArray(registered) && registered.length > 0) {
       return ensureUniqueDoctorIds(
         registered.map((item, index) => buildDoctorFromRegistered(item, index))
+      );
+    }
+  } catch (error) {
+    // fallback below
+  }
+
+  try {
+    const portalDoctors = await listPortalVerifiedDoctors();
+    if (Array.isArray(portalDoctors) && portalDoctors.length > 0) {
+      return ensureUniqueDoctorIds(
+        portalDoctors.map((item, index) => buildDoctorFromRegistered(item, index))
       );
     }
   } catch (error) {

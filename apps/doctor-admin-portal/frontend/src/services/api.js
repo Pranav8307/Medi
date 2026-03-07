@@ -202,6 +202,8 @@ export const doctorAPI = {
     apiClient.get(`/doctor/appointments/${appointmentId}`),
   acceptAppointment: (appointmentId) =>
     apiClient.patch(`/doctor/appointments/${appointmentId}/accept`),
+  startVideoConsultation: (appointmentId) =>
+    apiClient.patch(`/doctor/appointments/${appointmentId}/video/start`),
   completeAppointment: (appointmentId, data) =>
     apiClient.patch(`/doctor/appointments/${appointmentId}/complete`, data),
   cancelAppointment: (appointmentId) =>

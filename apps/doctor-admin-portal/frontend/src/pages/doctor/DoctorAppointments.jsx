@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { User, MoreVertical, CheckCircle, XCircle } from 'lucide-react'
+import { User, MoreVertical, CheckCircle, XCircle, Video, ExternalLink } from 'lucide-react'
 import { doctorAPI } from '../../services/api'
 import { toast } from '../../utils/toast'
 
@@ -77,6 +77,32 @@ export default function DoctorAppointments() {
     }
   }
 
+  const canStartVideo = (apt) => {
+    if (apt.consultationType !== 'Video Call') return false
+    if (!['scheduled', 'confirmed'].includes(apt.status)) return false
+    const when = new Date(apt.appointmentDate).getTime()
+    if (Number.isNaN(when)) return false
+    const now = Date.now()
+    return now >= when - 10 * 60 * 1000 && now <= when + 60 * 60 * 1000
+  }
+
+  const handleStartVideo = async (appointmentId) => {
+    try {
+      setActionLoadingId(appointmentId)
+      const result = await doctorAPI.startVideoConsultation(appointmentId)
+      const url = result?.data?.videoJoinUrl
+      toast.success('Video consultation is now active')
+      await loadAppointments()
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || 'Failed to start video consultation')
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
   return (
     <div className="space-y-8">
       <h2 className="font-display font-bold text-2xl text-slate-800">Appointments</h2>
@@ -121,13 +147,46 @@ export default function DoctorAppointments() {
               <div>
                 <p className="font-semibold text-slate-800 text-lg">{apt.patientName}</p>
                 <p className="text-slate-500">
-                  {apt.appointmentDate ? new Date(apt.appointmentDate).toLocaleDateString() : '—'} • {apt.timeSlot || '—'}
+                  {apt.appointmentDate ? new Date(apt.appointmentDate).toLocaleDateString() : '--'} | {apt.timeSlot || '--'}
                 </p>
-                <p className="text-primary-600 font-medium mt-1">₹{apt.consultationFee}</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {apt.consultationType || 'Video Call'}
+                  {apt.consultationType === 'Video Call' && apt.videoSessionStatus
+                    ? ` | Session: ${apt.videoSessionStatus}`
+                    : ''}
+                </p>
+                <p className="text-primary-600 font-medium mt-1">INR {apt.consultationFee}</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
               {getStatusBadge(apt.status)}
+              {apt.consultationType === 'Video Call' && (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() =>
+                      apt.videoSessionStatus === 'active' && apt.videoJoinUrl
+                        ? window.open(apt.videoJoinUrl, '_blank', 'noopener,noreferrer')
+                        : handleStartVideo(apt._id)
+                    }
+                    disabled={actionLoadingId === apt._id || (!canStartVideo(apt) && apt.videoSessionStatus !== 'active')}
+                    className="inline-flex items-center gap-1 p-2 rounded-lg bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors disabled:opacity-60"
+                    title={apt.videoSessionStatus === 'active' ? 'Join Video' : 'Start Video'}
+                  >
+                    <Video className="w-4 h-4" />
+                    <span className="text-xs font-medium">{apt.videoSessionStatus === 'active' ? 'Join' : 'Start'}</span>
+                  </button>
+                  {!!apt.videoCalendarUrl && (
+                    <button
+                      onClick={() => window.open(apt.videoCalendarUrl, '_blank', 'noopener,noreferrer')}
+                      className="inline-flex items-center gap-1 p-2 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition-colors"
+                      title="Open calendar details"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      <span className="text-xs font-medium">Calendar</span>
+                    </button>
+                  )}
+                </div>
+              )}
               {['scheduled', 'confirmed'].includes(apt.status) && (
                 <div className="flex gap-2">
                   <button

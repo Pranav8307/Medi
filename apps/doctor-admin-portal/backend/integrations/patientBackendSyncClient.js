@@ -197,6 +197,15 @@ export async function syncAppointmentStatusToPatientBackend(appointment) {
     notes: typeof appointment.notes === 'string' ? appointment.notes : undefined,
     datetime: appointment.appointmentDate instanceof Date ? appointment.appointmentDate.toISOString() : undefined,
     timeSlot: appointment.timeSlot || undefined,
+    videoProvider: appointment.videoProvider || undefined,
+    videoJoinUrl: appointment.videoJoinUrl || undefined,
+    videoCalendarUrl: appointment.videoCalendarUrl || undefined,
+    videoSessionStatus: appointment.videoSessionStatus || undefined,
+    videoStartedAt:
+      appointment.videoStartedAt instanceof Date ? appointment.videoStartedAt.toISOString() : undefined,
+    videoEndedAt:
+      appointment.videoEndedAt instanceof Date ? appointment.videoEndedAt.toISOString() : undefined,
+    videoStartedByRole: appointment.videoStartedByRole || undefined,
   };
 
   const failures = [];
