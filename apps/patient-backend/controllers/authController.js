@@ -6,11 +6,12 @@ const bcrypt = require('bcryptjs');
 exports.register = async (req, res) => {
     try {
         const { name, email, password, role } = req.body;
+        const normalizedRole = String(role || 'patient').toLowerCase();
 
-        // Check if user already exists
-        let user = await User.findOne({ email });
+        // Check if same role account already exists for this email.
+        let user = await User.findOne({ email, role: normalizedRole });
         if (user) {
-            return res.status(400).json({ error: 'User already exists' });
+            return res.status(400).json({ error: `User already exists for role '${normalizedRole}'` });
         }
 
         // Create new user
@@ -18,7 +19,7 @@ exports.register = async (req, res) => {
             name,
             email,
             password,
-            role
+            role: normalizedRole
         });
 
         // Generate auth token
@@ -49,11 +50,18 @@ exports.register = async (req, res) => {
 // Login user
 exports.login = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password, role } = req.body;
+        const normalizedRole = String(role || 'patient').toLowerCase();
 
-        // Find user
-        const user = await User.findOne({ email });
+        // Find user by email + role. Patient app defaults to patient role.
+        const user = await User.findOne({ email, role: normalizedRole });
         if (!user) {
+            const accountWithDifferentRole = await User.findOne({ email }).select('role');
+            if (accountWithDifferentRole) {
+                return res.status(401).json({
+                    error: `Account exists with role '${accountWithDifferentRole.role}'. Login with that role.`,
+                });
+            }
             return res.status(401).json({ error: 'Invalid credentials' });
         }
 

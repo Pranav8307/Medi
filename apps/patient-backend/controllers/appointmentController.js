@@ -8,6 +8,7 @@ const {
     buildVideoLinkPayload,
     isJoinWindowOpen,
 } = require('../services/videoConsultationService');
+const { getGoogleMeetConfigStatus } = require('../services/googleMeetService');
 
 function normalizeText(value) {
     return String(value || '').trim();
@@ -82,15 +83,19 @@ exports.createAppointment = async (req, res) => {
         const appointment = new Appointment(req.body);
         const isVideo = appointment.consultationType === 'Video Call';
         if (isVideo) {
-            const video = buildVideoLinkPayload(appointment);
+            const video = await buildVideoLinkPayload(appointment);
             appointment.videoProvider = video.videoProvider;
             appointment.videoJoinUrl = video.videoJoinUrl;
             appointment.videoCalendarUrl = video.videoCalendarUrl;
+            appointment.videoCreationSource = video.videoCreationSource || 'fallback';
+            appointment.videoCreationError = video.videoCreationError || '';
             appointment.videoSessionStatus = 'scheduled';
         } else {
             appointment.videoProvider = 'none';
             appointment.videoJoinUrl = '';
             appointment.videoCalendarUrl = '';
+            appointment.videoCreationSource = 'fallback';
+            appointment.videoCreationError = '';
             appointment.videoSessionStatus = 'scheduled';
             appointment.videoStartedAt = null;
             appointment.videoEndedAt = null;
@@ -146,6 +151,8 @@ exports.updateAppointment = async (req, res) => {
             'consultationFee',
             'patientPhone',
             'patientAge',
+        ];
+        const adminVideoAllowed = [
             'videoJoinUrl',
             'videoCalendarUrl',
             'videoSessionStatus',
@@ -153,7 +160,9 @@ exports.updateAppointment = async (req, res) => {
             'videoEndedAt',
             'videoStartedByRole',
         ];
-        const allowedFields = req.user.role === 'admin' ? [...commonAllowed, ...adminAllowed] : commonAllowed;
+        const allowedFields = req.user.role === 'admin'
+            ? [...commonAllowed, ...adminAllowed, ...adminVideoAllowed]
+            : commonAllowed;
 
         const updates = Object.fromEntries(
             Object.entries(req.body || {}).filter(([key]) => allowedFields.includes(key))
@@ -164,22 +173,44 @@ exports.updateAppointment = async (req, res) => {
         }
 
         Object.assign(appointment, updates);
+        const timingChanged =
+            Object.prototype.hasOwnProperty.call(updates, 'datetime') ||
+            Object.prototype.hasOwnProperty.call(updates, 'timeSlot');
+        const providedVideoJoinUrl = normalizeText(req.body?.videoJoinUrl);
+        const providedVideoCalendarUrl = normalizeText(req.body?.videoCalendarUrl);
+
         if (updates.consultationType) {
             if (updates.consultationType === 'Video Call') {
-                const video = buildVideoLinkPayload(appointment);
+                const video = await buildVideoLinkPayload(appointment);
                 appointment.videoProvider = 'google-meet';
                 appointment.videoJoinUrl = normalizeText(appointment.videoJoinUrl) || video.videoJoinUrl;
                 appointment.videoCalendarUrl = normalizeText(appointment.videoCalendarUrl) || video.videoCalendarUrl;
+                appointment.videoCreationSource = video.videoCreationSource || 'fallback';
+                appointment.videoCreationError = video.videoCreationError || '';
                 appointment.videoSessionStatus = appointment.videoSessionStatus || 'scheduled';
             } else {
                 appointment.videoProvider = 'none';
                 appointment.videoJoinUrl = '';
                 appointment.videoCalendarUrl = '';
+                appointment.videoCreationSource = 'fallback';
+                appointment.videoCreationError = '';
                 appointment.videoSessionStatus = 'scheduled';
                 appointment.videoStartedAt = null;
                 appointment.videoEndedAt = null;
                 appointment.videoStartedByRole = '';
             }
+        } else if (appointment.consultationType === 'Video Call' && timingChanged) {
+            const regenerated = await buildVideoLinkPayload(appointment);
+            appointment.videoProvider = 'google-meet';
+            if (!providedVideoJoinUrl) {
+                appointment.videoJoinUrl = regenerated.videoJoinUrl;
+            }
+            if (!providedVideoCalendarUrl) {
+                appointment.videoCalendarUrl = regenerated.videoCalendarUrl;
+            }
+            appointment.videoCreationSource = regenerated.videoCreationSource || 'fallback';
+            appointment.videoCreationError = regenerated.videoCreationError || '';
+            appointment.videoSessionStatus = appointment.videoSessionStatus || 'scheduled';
         }
         await appointment.save();
 
@@ -247,10 +278,12 @@ exports.startVideoSession = async (req, res) => {
         }
 
         if (!normalizeText(appointment.videoJoinUrl)) {
-            const generated = buildVideoLinkPayload(appointment);
+            const generated = await buildVideoLinkPayload(appointment);
             appointment.videoProvider = generated.videoProvider;
             appointment.videoJoinUrl = generated.videoJoinUrl;
             appointment.videoCalendarUrl = generated.videoCalendarUrl;
+            appointment.videoCreationSource = generated.videoCreationSource || 'fallback';
+            appointment.videoCreationError = generated.videoCreationError || '';
         }
 
         appointment.videoSessionStatus = 'active';
@@ -275,6 +308,22 @@ exports.startVideoSession = async (req, res) => {
         }
 
         return res.status(200).json(withVideoComputed(appointment));
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+};
+
+exports.getVideoIntegrationStatus = async (req, res) => {
+    try {
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Admin access required' });
+        }
+
+        const status = getGoogleMeetConfigStatus();
+        return res.json({
+            ...status,
+            note: 'If videoCreationSource is fallback on new appointments, check calendar sharing and credentials.',
+        });
     } catch (error) {
         return res.status(500).json({ error: error.message });
     }

@@ -10,7 +10,6 @@ const userSchema = new mongoose.Schema({
     email: {
         type: String,
         required: true,
-        unique: true,
         trim: true,
         lowercase: true
     },
@@ -49,6 +48,9 @@ const userSchema = new mongoose.Schema({
 }, {
     timestamps: true
 });
+
+// Allow same email across different roles (patient/doctor/admin), but keep unique per role.
+userSchema.index({ email: 1, role: 1 }, { unique: true, name: 'uniq_email_role' });
 
 // Virtual id accessor
 userSchema.virtual('id').get(function() {

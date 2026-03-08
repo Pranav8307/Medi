@@ -8,6 +8,8 @@ const TABS = [
   { label: 'Completed', statuses: ['completed'] },
   { label: 'Cancelled', statuses: ['cancelled', 'no-show'] },
 ]
+const VIDEO_JOIN_LEAD_MINUTES = 10
+const VIDEO_JOIN_GRACE_MINUTES = 60
 
 export default function DoctorAppointments() {
   const [activeTab, setActiveTab] = useState(0)
@@ -83,7 +85,7 @@ export default function DoctorAppointments() {
     const when = new Date(apt.appointmentDate).getTime()
     if (Number.isNaN(when)) return false
     const now = Date.now()
-    return now >= when - 10 * 60 * 1000 && now <= when + 60 * 60 * 1000
+    return now >= when - VIDEO_JOIN_LEAD_MINUTES * 60 * 1000 && now <= when + VIDEO_JOIN_GRACE_MINUTES * 60 * 1000
   }
 
   const handleStartVideo = async (appointmentId) => {

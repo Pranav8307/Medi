@@ -44,6 +44,15 @@ const appointmentSchema = new mongoose.Schema({
         type: String,
         default: '',
     },
+    videoCreationSource: {
+        type: String,
+        enum: ['google-calendar', 'fallback'],
+        default: 'fallback',
+    },
+    videoCreationError: {
+        type: String,
+        default: '',
+    },
     videoSessionStatus: {
         type: String,
         enum: ['scheduled', 'active', 'ended', 'cancelled'],

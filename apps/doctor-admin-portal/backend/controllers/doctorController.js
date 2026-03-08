@@ -23,6 +23,9 @@ async function mirrorStatusToPatientBackend(appointment) {
   }
 }
 
+const VIDEO_JOIN_LEAD_MINUTES = 10;
+const VIDEO_JOIN_GRACE_MINUTES = 60;
+
 function normalizeDoctorLocation(location) {
   if (!location || typeof location !== 'object' || Array.isArray(location)) {
     throw new ApiError(400, 'Location must be an object');
@@ -109,8 +112,8 @@ function isVideoJoinWindowOpen(appointmentDate) {
   if (Number.isNaN(date.getTime())) return false;
 
   const now = Date.now();
-  const startsAt = date.getTime() - 10 * 60 * 1000;
-  const endsAt = date.getTime() + 60 * 60 * 1000;
+  const startsAt = date.getTime() - VIDEO_JOIN_LEAD_MINUTES * 60 * 1000;
+  const endsAt = date.getTime() + VIDEO_JOIN_GRACE_MINUTES * 60 * 1000;
 
   return now >= startsAt && now <= endsAt;
 }
@@ -955,7 +958,7 @@ export const startAppointmentVideoSession = asyncHandler(async (req, res) => {
   }
 
   if (!String(appointment.videoJoinUrl || '').trim()) {
-    appointment.videoJoinUrl = 'https://meet.google.com/new';
+    appointment.videoJoinUrl = 'https://meet.google.com/';
   }
   appointment.videoProvider = appointment.videoProvider || 'google-meet';
   appointment.videoSessionStatus = 'active';

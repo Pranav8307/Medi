@@ -297,7 +297,7 @@ export const upsertExternalAppointment = asyncHandler(async (req, res) => {
       ? paymentStatus
       : 'pending',
     videoProvider: isVideoConsult ? (normalizeText(videoProvider) || 'google-meet') : 'none',
-    videoJoinUrl: isVideoConsult ? (normalizeText(videoJoinUrl) || 'https://meet.google.com/new') : '',
+    videoJoinUrl: isVideoConsult ? (normalizeText(videoJoinUrl) || 'https://meet.google.com/') : '',
     videoCalendarUrl: isVideoConsult ? (normalizeText(videoCalendarUrl) || fallbackCalendarUrl) : '',
     videoSessionStatus: isVideoConsult
       ? (['scheduled', 'active', 'ended', 'cancelled'].includes(normalizeText(videoSessionStatus))

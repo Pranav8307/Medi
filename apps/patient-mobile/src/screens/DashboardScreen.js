@@ -18,6 +18,17 @@ import { getDueMedicationReminders, listMedicationReminders } from '../services/
 import { listVideoAppointments, startVideoConsultation } from '../services/appointmentService';
 import { formatDateTimeWithDay } from '../utils/dateTime';
 
+const SAFE_MEET_FALLBACK_URL = 'https://meet.google.com/';
+
+function normalizeVideoUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return SAFE_MEET_FALLBACK_URL;
+  if (/^https?:\/\/meet\.google\.com\/new\/?$/i.test(raw)) {
+    return SAFE_MEET_FALLBACK_URL;
+  }
+  return raw;
+}
+
 const shortcuts = [
   { title: 'Find Doctor', route: 'FindDoctor', icon: 'search-outline' },
   { title: 'Video Consult', route: 'VideoConsult', icon: 'videocam-outline' },
@@ -238,7 +249,9 @@ export default function DashboardScreen({ navigation }) {
                     const data = active
                       ? nextVideoConsult
                       : await startVideoConsultation(token, nextVideoConsult.id || nextVideoConsult._id);
-                    const url = data?.videoJoinUrl || nextVideoConsult.videoJoinUrl || 'https://meet.google.com/new';
+                    const url = normalizeVideoUrl(
+                      data?.videoJoinUrl || nextVideoConsult.videoJoinUrl || SAFE_MEET_FALLBACK_URL
+                    );
                     await Linking.openURL(url);
                   } catch (error) {
                     alert(error.message);

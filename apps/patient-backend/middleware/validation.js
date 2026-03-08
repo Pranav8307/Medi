@@ -12,7 +12,8 @@ const schemas = {
 
     login: Joi.object({
         email: Joi.string().email().required(),
-        password: Joi.string().required()
+        password: Joi.string().required(),
+        role: Joi.string().valid('patient', 'doctor', 'admin').default('patient')
     }),
 
     // Appointment validation

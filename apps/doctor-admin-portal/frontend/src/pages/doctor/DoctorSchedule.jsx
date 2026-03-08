@@ -19,17 +19,18 @@ function format12Hour(totalMinutes) {
   return `${String(h12).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${period}`
 }
 
-function generateHalfHourSlotsWithBreak(startTime, endTime, breakStart, breakEnd) {
+function generateSlotsWithBreak(startTime, endTime, breakStart, breakEnd, intervalMinutes = 30) {
   const start = toMinutes(startTime)
   const end = toMinutes(endTime)
   const pauseStart = toMinutes(breakStart)
   const pauseEnd = toMinutes(breakEnd)
   if (start < 0 || end < 0 || end <= start) return []
+  if (!Number.isFinite(intervalMinutes) || intervalMinutes <= 0) return []
 
   const hasBreak = pauseStart >= 0 && pauseEnd >= 0 && pauseEnd > pauseStart
   const slots = []
 
-  for (let value = start; value <= end; value += 30) {
+  for (let value = start; value <= end; value += intervalMinutes) {
     if (hasBreak && value >= pauseStart && value < pauseEnd) continue
     slots.push(format12Hour(value))
   }
@@ -83,7 +84,7 @@ export default function DoctorSchedule() {
     () =>
       availableSlots.length
         ? availableSlots
-        : generateHalfHourSlotsWithBreak(rangeStart, rangeEnd, breakStart, breakEnd),
+        : generateSlotsWithBreak(rangeStart, rangeEnd, breakStart, breakEnd, 30),
     [availableSlots, rangeStart, rangeEnd, breakStart, breakEnd]
   )
 
@@ -93,14 +94,20 @@ export default function DoctorSchedule() {
     )
   }
 
-  const applyThirtyMinuteRange = () => {
-    const generated = generateHalfHourSlotsWithBreak(rangeStart, rangeEnd, breakStart, breakEnd)
+  const applySlotRange = (intervalMinutes) => {
+    const generated = generateSlotsWithBreak(
+      rangeStart,
+      rangeEnd,
+      breakStart,
+      breakEnd,
+      intervalMinutes
+    )
     if (!generated.length) {
-      toast.error('Please choose a valid start/end range for 30-minute slots')
+      toast.error(`Please choose a valid start/end range for ${intervalMinutes}-minute slots`)
       return
     }
     setAvailableSlots(generated)
-    toast.success(`Generated ${generated.length} slots with 30-minute gap`)
+    toast.success(`Generated ${generated.length} slots with ${intervalMinutes}-minute gap`)
   }
 
   const save = async () => {
@@ -221,35 +228,42 @@ export default function DoctorSchedule() {
           Edit time slots
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-          Configure shift hours and optional break, then generate 30-minute slots.
+          Configure shift hours and optional break, then generate slots.
         </p>
-        <div className="grid sm:grid-cols-3 gap-3 mb-3">
+        <div className="grid sm:grid-cols-4 gap-3 mb-3">
           <input
             type="time"
-            step="1800"
+            step="60"
             value={rangeStart}
             onChange={(e) => setRangeStart(e.target.value)}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
           />
           <input
             type="time"
-            step="1800"
+            step="60"
             value={rangeEnd}
             onChange={(e) => setRangeEnd(e.target.value)}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
           />
           <button
             type="button"
-            onClick={applyThirtyMinuteRange}
+            onClick={() => applySlotRange(30)}
             className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-semibold hover:bg-primary-700 transition-colors"
           >
             Generate 30-min slots
+          </button>
+          <button
+            type="button"
+            onClick={() => applySlotRange(2)}
+            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors"
+          >
+            Generate 2-min slots (Test)
           </button>
         </div>
         <div className="grid sm:grid-cols-2 gap-3 mb-4">
           <input
             type="time"
-            step="1800"
+            step="60"
             value={breakStart}
             onChange={(e) => setBreakStart(e.target.value)}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"
@@ -257,7 +271,7 @@ export default function DoctorSchedule() {
           />
           <input
             type="time"
-            step="1800"
+            step="60"
             value={breakEnd}
             onChange={(e) => setBreakEnd(e.target.value)}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/30 text-sm text-slate-900 dark:text-white outline-none"

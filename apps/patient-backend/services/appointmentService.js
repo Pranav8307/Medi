@@ -76,10 +76,12 @@ async function create(user, payload) {
 
   const isVideo = basePayload.consultationType === 'Video Call';
   if (isVideo) {
-    const generated = buildVideoLinkPayload(basePayload);
+    const generated = await buildVideoLinkPayload(basePayload);
     basePayload.videoProvider = generated.videoProvider;
     basePayload.videoJoinUrl = generated.videoJoinUrl;
     basePayload.videoCalendarUrl = generated.videoCalendarUrl;
+    basePayload.videoCreationSource = generated.videoCreationSource || 'fallback';
+    basePayload.videoCreationError = generated.videoCreationError || '';
     basePayload.videoSessionStatus = 'scheduled';
   }
 
@@ -124,6 +126,18 @@ async function update(user, entities = {}, updates = {}) {
   if (!appointment) return null;
 
   Object.assign(appointment, updates);
+  const timingChanged =
+    Object.prototype.hasOwnProperty.call(updates, 'datetime') ||
+    Object.prototype.hasOwnProperty.call(updates, 'timeSlot');
+  if (appointment.consultationType === 'Video Call' && timingChanged) {
+    const generated = await buildVideoLinkPayload(appointment);
+    appointment.videoProvider = generated.videoProvider;
+    appointment.videoJoinUrl = generated.videoJoinUrl;
+    appointment.videoCalendarUrl = generated.videoCalendarUrl;
+    appointment.videoCreationSource = generated.videoCreationSource || 'fallback';
+    appointment.videoCreationError = generated.videoCreationError || '';
+    appointment.videoSessionStatus = appointment.videoSessionStatus || 'scheduled';
+  }
   await appointment.save();
 
   try {

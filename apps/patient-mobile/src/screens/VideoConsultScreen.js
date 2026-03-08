@@ -11,11 +11,15 @@ import { useAuth } from '../context/AuthContext';
 import { listVideoAppointments, startVideoConsultation } from '../services/appointmentService';
 import { formatDateTimeWithDay } from '../utils/dateTime';
 
+const SAFE_MEET_FALLBACK_URL = 'https://meet.google.com/';
+const VIDEO_JOIN_LEAD_MINUTES = 10;
+const VIDEO_JOIN_GRACE_MINUTES = 60;
+
 function isJoinWindowOpen(datetime) {
   const when = new Date(datetime).getTime();
   if (Number.isNaN(when)) return false;
   const now = Date.now();
-  return now >= when - 10 * 60 * 1000 && now <= when + 60 * 60 * 1000;
+  return now >= when - VIDEO_JOIN_LEAD_MINUTES * 60 * 1000 && now <= when + VIDEO_JOIN_GRACE_MINUTES * 60 * 1000;
 }
 
 export default function VideoConsultScreen() {
@@ -67,17 +71,35 @@ export default function VideoConsultScreen() {
   const isActive = selected?.videoSessionStatus === 'active';
   const joinUrl = selected?.videoJoinUrl || '';
 
+  const normalizeVideoUrl = (url) => {
+    const raw = String(url || '').trim();
+    if (!raw) return SAFE_MEET_FALLBACK_URL;
+    if (/^https?:\/\/meet\.google\.com\/new\/?$/i.test(raw)) {
+      return SAFE_MEET_FALLBACK_URL;
+    }
+    return raw;
+  };
+
   const openExternal = async (url) => {
+    const targetUrl = normalizeVideoUrl(url);
     try {
-      if (!url) return;
-      const supported = await Linking.canOpenURL(url);
-      if (!supported) {
-        Alert.alert('Cannot open link', 'No app/browser available to open this URL.');
-        return;
-      }
-      await Linking.openURL(url);
+      await Linking.openURL(targetUrl);
     } catch (error) {
-      Alert.alert('Open link failed', error.message);
+      const message = String(error?.message || '');
+      const blockedByIntentPermission =
+        /permission\s+denial/i.test(message) || /call_phone/i.test(message);
+
+      if (blockedByIntentPermission) {
+        try {
+          await Linking.openURL(`https://www.google.com/url?q=${encodeURIComponent(targetUrl)}`);
+          return;
+        } catch (secondError) {
+          Alert.alert('Open link failed', secondError.message || message);
+          return;
+        }
+      }
+
+      Alert.alert('Open link failed', message || 'Unable to open consultation link');
     }
   };
 
@@ -89,9 +111,9 @@ export default function VideoConsultScreen() {
       if (!isActive) {
         const updated = await startVideoConsultation(token, selected.id || selected._id);
         await loadVideoAppointments();
-        await openExternal(updated?.videoJoinUrl || joinUrl || 'https://meet.google.com/new');
+        await openExternal(updated?.videoJoinUrl || joinUrl || SAFE_MEET_FALLBACK_URL);
       } else {
-        await openExternal(joinUrl || 'https://meet.google.com/new');
+        await openExternal(joinUrl || SAFE_MEET_FALLBACK_URL);
       }
     } catch (error) {
       Alert.alert('Video consultation', error.message);
